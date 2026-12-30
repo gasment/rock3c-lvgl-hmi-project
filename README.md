@@ -192,7 +192,7 @@ flowchart TB
 1. 从0开始部署：https://rock3c-lvgl-hmi-project.netlify.app/deployment/
 2. 后端使用说明：https://rock3c-lvgl-hmi-project.netlify.app/%E5%90%8E%E5%8F%B0/%E6%A6%82%E8%A7%88.html
 3. 布局编辑器: https://rock3c-lvgl-hmi-project.netlify.app/%E7%BC%96%E8%BE%91%E5%99%A8/%E5%BF%AB%E9%80%9F%E4%B8%8A%E6%89%8B.html
-4. 在线布局编辑器试用：https://lvgl-hmi-offline-editor.netlify.app/
+4. 在线布局编辑器使用或自行部署：https://rock3c-lvgl-hmi-project.netlify.app/%E7%BC%96%E8%BE%91%E5%99%A8/%E7%A6%BB%E7%BA%BF%E7%BC%96%E8%BE%91%E5%99%A8.html
 5. 移植到其他linux板端的指南：https://rock3c-lvgl-hmi-project.netlify.app/porting/
 
 * 完整项目文档：https://rock3c-lvgl-hmi-project.netlify.app/
