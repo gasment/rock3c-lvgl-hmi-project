@@ -1,0 +1,9 @@
+--- a/src/libs/nanovg/nanovg_gl.h
++++ b/src/libs/nanovg/nanovg_gl.h
+@@ -568,5 +568,5 @@
+         "#else\n"
+         "	uniform vec2 viewSize;\n"
+-        "	attribute vec2 vertex;\n"
++        "	attribute highp vec2 vertex;\n"
+         "	attribute vec2 tcoord;\n"
+         "	varying vec2 ftcoord;\n"

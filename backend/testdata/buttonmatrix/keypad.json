@@ -1,0 +1,12 @@
+{
+  "version": 4,
+  "css": ":root { --accent: #2563eb; --last-key: none; }",
+  "children": [
+    {
+      "uid": "mx0",
+      "id": "mx0",
+      "type": "buttonmatrix",
+      "yaml": "width: 320\nheight: 360\nvalue_changed_action: {action: set_css_variable, variable: --last-key, value: '[[[ return trigger.button.id; ]]]'}\nrows:\n  - - {id: k1, text: '1', no_repeat: true}\n    - {id: k2, text: '2', no_repeat: true}\n    - {id: k3, text: '3', no_repeat: true}\n  - - {id: k4, text: '4', no_repeat: true}\n    - {id: k5, text: '5', no_repeat: true}\n    - {id: k6, text: '6', no_repeat: true}\n  - - {id: k7, text: '7', no_repeat: true}\n    - {id: k8, text: '8', no_repeat: true}\n    - {id: k9, text: '9', no_repeat: true}\n  - - {id: zero, text: '0', width: 2, no_repeat: true}\n    - {id: enter, text: OK, click_trig: true, no_repeat: true}"
+    }
+  ]
+}

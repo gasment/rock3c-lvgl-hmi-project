@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设备管理 · {{.Brand}}</title>
+  <link rel="stylesheet" href="/login-assets/admin.css">
+  <link rel="stylesheet" href="/editor/code-editor.css">
+  <script defer src="/editor/js-yaml-5.5.0.min.js"></script>
+  <script defer src="/editor/code-editor.js"></script>
+  <script defer src="/admin/gpio-pulse.js"></script>
+  <script defer src="/login-assets/admin.js"></script>
+  <script defer src="/admin/performance.js"></script>
+  <script defer src="/admin/calendar.js"></script>
+  <script defer src="/admin/assistant.js"></script>
+</head>
+<body class="admin-page">
+  <div class="workspace">
+    <aside class="sidebar">
+      <a class="brand" href="#overview"><span class="brand-mark"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 11h3l2-3 2 6 2-3h1M8 21h8m-4-4v4"/></svg></span><span id="device-brand">{{.Brand}}</span></a>
+      <nav id="tabs" aria-label="设备管理">
+          <a href="#overview"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>概览</span></a>
+          <a href="#peripherals"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v2a6 6 0 0 1-6 6v5M6 8v2a6 6 0 0 0 6 6"/></svg><span>外设检测</span></a>
+          <a href="#gpio"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4"/></svg><span>输入输出</span></a>
+          <a href="#display-settings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span>显示设置</span></a>
+          <a href="#audio-settings"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3m12 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/></svg><span>音频设置</span></a>
+          <a href="#assistant"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 14a4 4 0 0 1-4 4h-7l-6 4v-5a4 4 0 0 1-2-3V7a4 4 0 0 1 4-4h11a4 4 0 0 1 4 4ZM7 10v1m3-4v7m3-6v5m3-3v1"/></svg><span>控制助手</span></a>
+          <a href="#sensors"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11 1.5 1.5M5 19l1.5-1.5m11-11L19 5"/></svg><span>传感器</span></a>
+          <a href="#api"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5m6-10 5 5-5 5m-2-13-2 16"/></svg><span>API 管理</span></a>
+          <a href="#system"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 7v5m-3.5-2.5a4.5 4.5 0 1 0 7 0"/></svg><span>系统管理</span></a>
+      </nav>
+    </aside>
+    <header class="header">
+      <div class="breadcrumb"><span>设备管理</span><span aria-hidden="true">/</span><strong id="current-page">概览</strong></div>
+      <nav class="header-actions" aria-label="管理入口">
+        <button class="quiet" id="logout"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H5v16h5m4-12 4 4-4 4m-5-4h11"/></svg>退出登录</button>
+      </nav>
+    </header>
+    <main>
+      <section id="overview">
+        <div class="title"><h1>概览</h1></div>
+        <div id="summary" class="metrics"></div>
+        <article class="card">
+          <div class="card-heading"><h2>LVGL 面板</h2><span class="state-tag" id="panel-state">连接中</span></div>
+          <dl id="panel-status">
+            <div><dt>LVGL 版本</dt><dd id="panel-version">—</dd></div>
+            <div><dt>显示后端</dt><dd id="panel-renderer">—</dd></div>
+            <div><dt>运行布局</dt><dd id="panel-rev">—</dd></div>
+            <div><dt>运行时长</dt><dd id="panel-runtime">—</dd></div>
+          </dl>
+          <p id="panel-error" role="alert" hidden></p>
+          <div class="service-actions" id="panel-actions">
+            <button type="button" data-service="start" disabled>启动</button>
+            <button type="button" data-service="restart" disabled>重启面板</button>
+            <button type="button" data-service="stop" disabled>停止</button>
+            <a href="/editor" target="_blank" rel="noopener">打开布局编辑器 ↗</a>
+          </div>
+        </article>
+      </section>
+      <section id="peripherals" hidden>
+        <div class="title"><h1>外设检测</h1><button id="rescan"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/></svg>刷新设备</button></div>
+        <div class="peripheral-grid">
+          <article class="card compact-settings"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>Display · 显示设备</h2><ul id="device-display"></ul></article>
+          <article class="card compact-settings">
+            <h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M6 8h12v2a6 6 0 0 1-6 6v5M6 8v2a6 6 0 0 0 6 6"/></svg>I²C · 扫描结果</h2>
+            <ul id="device-i2c"></ul>
+            <form id="i2c-scan" class="inline-controls">
+              <label class="sr-only" for="i2c-bus">扫描总线</label>
+              <select id="i2c-bus"></select><button>扫描所选总线</button>
+            </form>
+            <details id="i2c-registered" class="device-note" hidden>
+              <summary>内核已登记地址</summary>
+              <ul id="device-i2c-registered"></ul>
+            </details>
+          </article>
+          <article class="card compact-settings"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5m6-10 5 5-5 5m-2-13-2 16"/></svg>UART · 串口活动</h2><ul id="device-uart"></ul></article>
+          <article class="card compact-settings"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M10 9v11"/></svg>Audio · ALSA 音频输出</h2><ul id="device-audio"></ul></article>
+          <article class="card compact-settings"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h2m2 0h2m2 0h2M7 14h10"/></svg>Input · 输入设备</h2><ul id="device-input"></ul></article>
+          <article class="card compact-settings"><h2><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>NPU · 神经网络处理器</h2><ul id="device-npu"></ul></article>
+        </div>
+      </section>
+      <section id="gpio" hidden>
+        <div class="title"><h1>输入输出</h1></div>
+        <form id="gpio-form">
+          <div class="gpio-grid">
+            <article class="card">
+              <div class="card-heading inline-controls"><h2>输入</h2>
+                <button type="button" data-gpio-add="inputs">新增输入</button>
+              </div>
+              <div class="gpio-entries" data-gpio-list="inputs"></div>
+            </article>
+            <article class="card">
+              <div class="card-heading inline-controls"><h2>输出</h2>
+                <button type="button" data-gpio-add="outputs">新增输出</button>
+              </div>
+              <div class="gpio-entries" data-gpio-list="outputs"></div>
+            </article>
+          </div>
+          <div class="gpio-actions"><button class="primary" type="submit" disabled>保存并应用</button></div>
+        </form>
+        <dialog id="pulse-dialog" aria-labelledby="pulse-title">
+          <header class="pulse-heading">
+            <h2 id="pulse-title">脉冲序列</h2>
+            <div class="pulse-modes" role="group" aria-label="编辑模式">
+              <button type="button" id="pulse-ui-mode" aria-controls="pulse-ui" aria-pressed="true">表单</button>
+              <button type="button" id="pulse-yaml-mode" aria-controls="pulse-source" aria-pressed="false">YAML</button>
+            </div>
+          </header>
+          <div id="pulse-body">
+            <div id="pulse-ui">
+              <div class="pulse-fields">
+                <label>空闲电平<select name="idle"><option value="low">低电平</option><option value="high">高电平</option></select></label>
+                <label>启动保护 (ms)<input type="number" name="startup_guard_ms" min="0" max="9999" placeholder="0"></label>
+                <label>帧前空闲 (ms)<input type="number" name="idle_before_ms" min="0" max="9999" placeholder="0"></label>
+                <label>帧后空闲 (ms)<input type="number" name="idle_after_ms" min="0" max="9999" placeholder="0"></label>
+              </div>
+              <div class="pulse-policy">
+                <label>帧前等待<select name="idle_before_mode"><option value="fixed">完整等待</option><option value="remaining">复用空闲时间</option></select></label>
+                <small>复用时只补足剩余时间。启动保护和帧后空闲仍完整执行，帧后空闲不抵扣帧前时间。</small>
+              </div>
+              <div class="pulse-heading">
+                <h3>脉冲片段 <small>symbols · 单位 ms</small></h3>
+                <button type="button" id="pulse-add-symbol">＋ 新增片段</button>
+              </div>
+              <div id="pulse-symbols"></div>
+              <div class="pulse-heading">
+                <h3>命令序列 <small>commands · 从左到右执行</small></h3>
+                <button type="button" id="pulse-add-command">＋ 新增命令</button>
+              </div>
+              <div id="pulse-commands"></div>
+              <div class="pulse-heading">
+                <label class="check"><input id="pulse-feedback" type="checkbox">启用输入反馈</label>
+                <small>使用输入实体反转后的逻辑状态</small>
+              </div>
+              <div id="pulse-feedback-fields" hidden>
+                <label>反馈输入<select name="entity"></select></label>
+                <div class="pulse-fields">
+                  <label>连续采样次数<input type="number" name="samples" placeholder="5" min="1" max="9999"></label>
+                  <label>采样间隔 (ms)<input type="number" name="interval_ms" placeholder="5" min="1" max="9999"></label>
+                  <label>确认超时 (ms)<input type="number" name="timeout_ms" placeholder="300" min="1" max="9999"></label>
+                  <label>额外重试次数<input type="number" name="retries" placeholder="0" min="0" max="10"></label>
+                </div>
+                <div class="pulse-policy">
+                  <label>发送前反馈<select name="precheck"><option value="always">每次采样</option><option value="auto">按需采样</option></select></label>
+                  <small>按需时，翻转、重试或反馈异常会先采样。发送后始终确认反馈。翻转重试使用目标对应的 turn_on 或 turn_off。</small>
+                </div>
+                <small>只有反馈稳定且与目标不符时才重试。自定义命令可在上方设置预期状态。</small>
+              </div>
+            </div>
+            <div id="pulse-source" hidden>
+              <textarea id="pulse-yaml" aria-label="脉冲配置 YAML"></textarea>
+              <details><summary>可选反馈与有限重试</summary>
+                <p>顶层 idle_before_mode 支持 fixed（完整等待）或 remaining（复用空闲）。反馈 precheck 支持 always（每次）或 auto（按需）。在 YAML 顶层添加 feedback，引用已配置的 GPIO 输入。retries 为额外次数，默认 0。自定义命令只有声明期望值才重试。</p>
+                <pre>feedback:
+  entity: panel.input_gpio104
+  precheck: auto
+  samples: 3
+  interval_ms: 5
+  timeout_ms: 300
+  retries: 1
+  # expect: {start: true}  # 自定义命令 start 的预期值</pre>
+              </details>
+            </div>
+          </div>
+          <footer>
+            <div class="pulse-heading">
+              <label>预览命令 <select id="pulse-preview"></select></label>
+              <small id="pulse-duration"></small>
+            </div>
+            <svg id="pulse-wave" viewBox="0 0 600 54" role="img" aria-label="发送波形">
+              <text x="0" y="15">高</text><text x="0" y="48">低</text>
+              <polyline fill="none" stroke="currentColor" stroke-width="2"></polyline>
+            </svg>
+            <p role="alert" id="pulse-error"></p>
+            <div class="pulse-heading">
+              <small>保存清单后切换到空闲电平，命令需单独触发。</small>
+              <div class="inline-controls">
+                <button type="button" id="pulse-cancel">取消</button>
+                <button type="button" class="primary" id="pulse-ok">应用到条目</button>
+              </div>
+            </div>
+          </footer>
+        </dialog>
+        <template id="gpio-entry">
+          <div class="gpio-entry">
+            <div class="gpio-fields">
+              <label>名称<input name="name" maxlength="80" required></label>
+              <label>GPIO 编号<input name="gpio" type="number" min="0" max="159" step="1" required></label>
+            </div>
+            <label data-gpio-bias hidden>内部上下拉
+              <select name="bias" disabled>
+                <option value="default">默认（保持现有偏置）</option>
+                <option value="pull_up">内部上拉</option>
+                <option value="pull_down">内部下拉</option>
+                <option value="disabled">禁用内部上下拉</option>
+              </select>
+            </label>
+            <div class="inline-controls" data-output-mode hidden>
+              <label>输出模式 <select name="mode"><option value="continuous">持续</option><option value="pulse">脉冲</option></select></label>
+              <button type="button" data-edit-pulse hidden>编辑脉冲序列</button>
+            </div>
+            <div class="gpio-row-details">
+              <button class="entity-copy" data-gpio-copy type="button" title="复制实体 ID" disabled>—</button>
+              <span class="state-tag" data-gpio-state>待应用</span>
+              <span class="state-tag" data-gpio-entity-state></span>
+            </div>
+            <div class="inline-controls" data-pulse-actions hidden>
+              <select aria-label="脉冲命令" data-pulse-command></select>
+              <button type="button" data-pulse-send disabled>执行</button>
+              <small data-pulse-result role="status"></small>
+            </div>
+            <details data-pulse-diagnostics hidden>
+              <summary>脉宽诊断</summary>
+              <div data-pulse-times></div>
+              <ol></ol>
+              <small>分段耗时累计全部尝试，脉宽仅列末次发送。软件计时包含 GPIO 写入耗时，单位 ms。</small>
+            </details>
+            <div class="inline-controls">
+              <button type="button" data-gpio-toggle hidden disabled>设置为高电平</button>
+              <label class="check"><input type="checkbox" name="inverted">反转<span data-gpio-polarity></span></label>
+              <label class="check" data-gpio-restore hidden><input type="checkbox" name="restore" disabled>启动时恢复上次电平</label>
+              <button type="button" data-gpio-remove>删除条目</button>
+            </div>
+            <small data-gpio-start-warning hidden>无恢复值时默认输出低电平，反转后对应开启。修改反转会保留当前电平。</small>
+          </div>
+        </template>
+      </section>
+      <section id="display-settings" hidden>
+        <div class="title"><h1>显示设置</h1></div>
+        <div class="display-grid">
+          <form id="display-form" class="card settings-form">
+            <div class="card-heading"><h2>主题设置</h2><p id="effective-theme" class="state-tag" role="status"></p></div>
+            <div class="compact-fields">
+              <label>主题<select name="theme">
+                <option value="auto">自动</option>
+                <option value="light">浅色</option>
+                <option value="dark">深色</option>
+              </select></label>
+              <label>主题切换延迟（ms，0 为禁用）<input name="theme_delay_ms" type="number" min="0" max="9223372036854" step="1" required></label>
+              <div id="auto-theme-settings" class="compact-group">
+                <label>自动主题依据<select name="auto_theme_source">
+                  <option value="time">时间段</option>
+                  <option value="sensor">光照传感器</option>
+                </select></label>
+                <label>深色开始时间<input name="dark_start" type="text" inputmode="numeric" pattern="([01][0-9]|2[0-3])[0-5][0-9]" maxlength="4" required placeholder="2000"></label>
+                <label>深色结束时间<input name="dark_end" type="text" inputmode="numeric" pattern="([01][0-9]|2[0-3])[0-5][0-9]" maxlength="4" required placeholder="0700"></label>
+                <label>深色光照阈值（lx）<input name="dark_threshold" type="number" min="0" max="99999" step="any" required></label>
+                <p id="theme-sensor-status" class="full-field" hidden>暂无光照读数，当前按时间段切换。</p>
+              </div>
+            </div>
+            <div class="card-actions"><button class="primary">保存并应用</button></div>
+          </form>
+          <form id="backlight" class="card settings-form">
+            <div class="card-heading"><h2>背光控制</h2><p id="backlight-status" class="state-tag" role="status"></p></div>
+            <div class="compact-fields">
+              <label>Linux 背光设备<select name="device"></select></label>
+              <label>亮度控制模式<select name="mode">
+                <option value="manual">手动</option><option value="auto">光照传感</option>
+              </select></label>
+              <label>自动息屏超时（秒）<input name="idle_seconds" type="number" min="0" max="86400" step="1" required>
+                <small>0 表示禁用。息屏使用系统背光渐变。</small>
+              </label>
+              <label id="manual-brightness" class="full-field" for="manual-level-control">手动亮度 <output id="manual-level"></output>
+                <input id="manual-level-control" name="manual_level" type="range" min="0" max="100" step="1" aria-describedby="manual-brightness-hint">
+                <small id="manual-brightness-hint">滑动即应用。</small>
+              </label>
+              <div id="auto-brightness" class="compact-group" hidden>
+                <label>光照采样上限（lx）<input name="max_lux" type="number" min="0" max="99999" step="any" required>
+                  <small>采样下限固定为 0 lx。</small>
+                </label>
+                <label class="full-field">亮度映射（JavaScript）
+                  <textarea name="mapping" rows="4" maxlength="8192" required spellcheck="false" autocapitalize="off" aria-describedby="brightness-help"></textarea>
+                  <small id="brightness-help"><code>lux</code> 是采样范围内的照度，<code>maxLux</code> 是上限。用 <code>return</code> 返回 0–100 的亮度百分比。</small>
+                </label>
+                <p id="brightness-error" class="full-field error-text" role="status" hidden></p>
+              </div>
+              <fieldset class="full-field wake-settings">
+                <legend>自动亮屏</legend>
+                <div class="inline-controls">
+                  <label class="check"><input name="wake_touch" type="checkbox">输入设备亮屏（触摸、键盘、鼠标，唤醒操作不会触发控件）</label>
+                  <label class="check"><input name="wake_radar" type="checkbox">雷达传感</label>
+                  <label class="check"><input name="wake_test" type="checkbox">测试值（手动超控）</label>
+                </div>
+              </fieldset>
+            </div>
+            <div class="card-actions inline-controls">
+              <button class="primary">保存并应用</button>
+              <button id="test-wake" type="button" hidden>触发测试亮屏</button>
+            </div>
+          </form>
+        </div>
+      </section>
+      <section id="audio-settings" hidden>
+        <div class="title"><h1>音频设置</h1><button id="audio-refresh" type="button">刷新输出</button></div>
+        <form id="audio-form" class="card compact-settings audio-card">
+          <div class="card-heading"><h2>ALSA 输出</h2><span id="audio-device" class="state-tag"></span></div>
+          <div class="audio-fields">
+            <label>输出设备<select name="device" id="audio-output"></select></label>
+            <label class="audio-volume-field">
+              <span>播放音量</span><output id="audio-volume" for="audio-volume-input">25%</output>
+              <input id="audio-volume-input" name="volume" type="range" min="0" max="100" step="1" value="25">
+            </label>
+          </div>
+          <div class="audio-form-actions">
+            <label id="audio-sd-row" class="check" hidden><input type="checkbox" name="sd_enabled">SD 使能</label>
+            <button class="primary" type="submit">保存并应用</button>
+          </div>
+        </form>
+        <form id="touch-audio-form" class="card compact-settings audio-card">
+          <div class="card-heading"><h2>触屏提示音</h2></div>
+          <label class="check"><input type="checkbox" name="enabled">启用触屏提示音</label>
+          <label>音频资源路径
+            <input name="source" placeholder="assets/audio/tap.mp3" aria-describedby="touch-audio-hint">
+            <small id="touch-audio-hint">留空使用内置短音。自定义资源支持 MP3 和 WAV。</small>
+          </label>
+          <label class="audio-volume-field touch-audio-volume">
+            <span>提示音音量</span><output id="touch-audio-volume" for="touch-audio-volume-input">25%</output>
+            <input id="touch-audio-volume-input" name="volume" type="range" min="0" max="100" step="1" value="25">
+          </label>
+          <div class="audio-form-actions"><button class="primary" type="submit">保存提示音</button></div>
+        </form>
+        <article class="card compact-settings audio-card">
+          <div class="card-heading"><h2>播放测试</h2><span id="audio-state" class="state-tag" role="status">空闲</span></div>
+          <p id="audio-error" role="status" hidden></p>
+          <div class="inline-controls">
+            <button id="audio-test" type="button" disabled>播放测试音</button>
+            <button id="audio-stop" type="button" disabled>停止并清空队列</button>
+          </div>
+          <form id="audio-play" class="inline-controls">
+            <label>音频资源路径<input name="source" placeholder="assets/audio/notice.mp3" required></label>
+            <button type="submit" disabled>加入队列</button>
+          </form>
+        </article>
+      </section>
+      <section id="assistant" hidden>
+        <div class="title">
+          <h1>控制助手</h1>
+          <div class="inline-controls"><span id="assistant-engine" class="state-tag" role="status">连接中</span><button type="button" id="assistant-refresh">刷新状态</button></div>
+        </div>
+        <div class="connection-grid">
+          <article class="card">
+            <div class="card-heading"><h2>本地识别</h2><small id="assistant-index"></small></div>
+            <div class="connection-fields">
+              <fieldset id="assistant-options" class="inline-controls" disabled>
+                <label class="check"><input id="assistant-enabled" type="checkbox">启用控制助手</label>
+                <label class="check"><input id="assistant-npu" type="checkbox" disabled>使用 NPU 语义检索</label>
+                <div class="assistant-location">
+                  <label>面板所在楼层<input id="assistant-floor" maxlength="30" placeholder="可选，如 2F"></label>
+                  <label>面板所在房间<input id="assistant-room" maxlength="30" placeholder="可选，如 主卧"></label>
+                </div>
+                <small id="assistant-help">指令未说明位置时优先匹配面板所在区域。关闭 NPU 后仍可按名称、别名和设备类别匹配。</small>
+              </fieldset>
+              <div class="assistant-examples" aria-label="示例指令">
+                <small>点击示例填入调试框并切换到模拟模式</small>
+                <div class="inline-controls">
+                  <button type="button" disabled>客厅温度是多少？</button>
+                  <button type="button" disabled>主卧灯现在是否开着</button>
+                  <button type="button" disabled>打开风扇</button>
+                  <button type="button" disabled>关掉主卧床头灯</button>
+                  <button type="button" disabled>把空调调到 26 度</button>
+                </div>
+                <details class="assistant-guide">
+                  <summary>如何调节空调模式、风速和风向？</summary>
+                  <p>为 <code>climate</code> 实体授权后，可切换设备支持的运行模式和风速档位。调节百分比风速还需授权风速 <code>number</code> 实体，且 HA 注册表须确认两者属于同一设备。</p>
+                  <p>风向由独立的 <code>select</code> 实体提供时，请单独授权。设备列表会显示可选值。</p>
+                  <div class="inline-controls">
+                    <button type="button" disabled>空调调到送风模式</button>
+                    <button type="button" disabled>空调自动风</button>
+                    <button type="button" disabled>空调风速百分之五十</button>
+                    <button type="button" disabled>空调上下风向调到中间</button>
+                    <button type="button" disabled>空调左右风向调到左中</button>
+                  </div>
+                </details>
+                <details class="assistant-guide">
+                  <summary>如何切换其他选择实体的选项？</summary>
+                  <p>为对应的 <code>select</code> 或 <code>input_select</code> 实体授权后，按设备名或别名指定完整选项。例如洗衣程序有「轻柔」和「强力」两项时，可以尝试以下指令。</p>
+                  <div class="inline-controls">
+                    <button type="button" disabled>洗衣程序切换到轻柔</button>
+                  </div>
+                </details>
+                <details class="assistant-guide">
+                  <summary>如何控制 HA 定时器？</summary>
+                  <p>在白名单中为已有的 <code>timer</code> 实体授权查询或控制。授权风扇不会同时授权定时器。每次只能控制一个定时器，不能预约开关设备。计时结束后执行什么动作由 HA 自动化决定。</p>
+                  <div class="inline-controls">
+                    <button type="button" disabled>主卧落地扇定时30分钟</button>
+                    <button type="button" disabled>启动主卧落地扇定时器</button>
+                    <button type="button" disabled>暂停主卧落地扇定时器</button>
+                    <button type="button" disabled>继续主卧落地扇定时器</button>
+                    <button type="button" disabled>取消主卧落地扇定时器</button>
+                    <button type="button" disabled>主卧落地扇定时还剩多久</button>
+                  </div>
+                </details>
+              </div>
+              <p class="error-text" id="assistant-warning" role="status"></p>
+              <dl class="assistant-ports">
+                <div><dt>文本输入</dt><dd><button type="button" class="entity-copy">panel.assistant_input</button></dd></div>
+                <div><dt>反馈输出</dt><dd><button type="button" class="entity-copy">panel.assistant_output</button></dd></div>
+              </dl>
+              <p id="assistant-direct-note"><strong>文本指令会直接控制设备。</strong>本机和 ESPHome 写入的指令通过授权与校验后立即执行。请限制输入实体的写入权限，谨慎授权关键设备。</p>
+              <details class="assistant-guide">
+                <summary>如何在实体上发送指令？</summary>
+                <p>向输入实体写入一句话，最多 128 个字符。语义模型可处理 30 个词元，建议使用短句。写入后自动清空，空值忽略，相同内容再次写入会重新触发。</p>
+                <p>文本传感器主状态用于简短播报。完整答复见本机属性 <code>message</code>，用 <code>request_id</code> 区分每次请求。仅网页调试的实发控制指令需要在原会话内二次确认。「仅模拟」只对网页调试生效。</p>
+              </details>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-heading"><h2>指令调试</h2><span id="assistant-state" class="state-tag"></span></div>
+            <div class="connection-fields">
+              <form id="assistant-test" autocomplete="off">
+                <label>输入指令<input id="assistant-input" placeholder="例如，打开客厅主灯" maxlength="128" required disabled></label>
+                <div class="inline-controls">
+                  <label class="check"><input id="assistant-debug" type="checkbox" checked disabled>仅模拟</label>
+                  <button id="assistant-send" class="primary" type="submit" disabled>模拟识别</button>
+                </div>
+                <small id="assistant-hint"></small>
+              </form>
+              <p id="assistant-run-error" class="error-text" role="alert"></p>
+              <div id="assistant-reply">
+                <div class="inline-controls"><strong id="assistant-output-label">最近反馈</strong><small id="assistant-stamp"></small></div>
+                <p id="assistant-request"></p>
+                <p id="assistant-output" aria-live="polite">暂无反馈</p>
+                <div id="assistant-confirmation" class="inline-controls" hidden>
+                  <button type="button" id="assistant-confirm" class="primary">确认执行</button>
+                  <button type="button" id="assistant-cancel">取消</button>
+                  <small id="assistant-expiry"></small>
+                </div>
+                <details id="assistant-trace" hidden>
+                  <summary>识别与执行过程</summary>
+                  <dl id="assistant-result"></dl>
+                  <ol id="assistant-steps"></ol>
+                </details>
+              </div>
+              <button type="button" id="assistant-latest" hidden>查看实体最新反馈</button>
+            </div>
+          </article>
+        </div>
+        <article class="card" id="assistant-catalog">
+          <div class="card-heading">
+            <h2>设备授权</h2>
+            <div class="inline-controls"><span id="assistant-count" class="state-tag"></span><button id="assistant-reload" type="button">刷新设备</button></div>
+          </div>
+          <fieldset id="assistant-scope" disabled>
+            <div class="assistant-blocklist">
+              <label>实体黑名单
+                <textarea id="assistant-blocked" rows="3" spellcheck="false" autocapitalize="off" aria-describedby="assistant-block-help assistant-block-error" placeholder="switch.relay_*&#10;panel.output_gpio*&#10;lock.*"></textarea>
+              </label>
+              <div>
+                <strong id="assistant-block-count" role="status"></strong>
+                <p id="assistant-block-help">每行一个实体 ID，忽略大小写。<code>*</code> 匹配任意字符，单独一行 <code>*</code> 排除全部。最多 512 项。</p>
+                <p>黑名单优先。命中后不参与识别、查询或控制，保留原白名单勾选。移除排除规则后会恢复原权限。下方实时预览，保存后生效。</p>
+                <p id="assistant-block-error" class="error-text" role="alert"></p>
+              </div>
+            </div>
+            <h3>实体白名单</h3>
+            <p class="assistant-default-help">同一区域有多盏灯时，「灯开着吗」可查询多盏灯。「开灯」只控制勾选「同类默认」的那一盏。如果有多个候选且没有唯一默认设备，请说明具体设备名。暂不支持批量控制。</p>
+            <div class="assistant-filter inline-controls">
+              <input id="assistant-search" type="search" placeholder="搜索名称、实体 ID、区域、类别或别名" aria-label="搜索设备">
+              <select id="assistant-domain" aria-label="实体类型"><option value="">全部类型</option></select>
+              <select id="assistant-access" aria-label="权限筛选">
+                <option value="">全部权限</option><option value="read">已授权查询</option>
+                <option value="control">已授权控制</option><option value="none">未授权</option>
+                <option value="default">同类默认</option>
+                <option value="blocked">已排除</option>
+                <option value="overridden">白名单被覆盖</option>
+              </select>
+            </div>
+            <div class="inline-controls assistant-batch">
+              <span id="assistant-matched"></span>
+              <button id="assistant-grant" type="button">批量授权查询</button>
+              <button id="assistant-revoke" type="button">批量移除授权</button>
+              <small>批量操作覆盖所有筛选页并跳过黑名单。控制需逐项勾选。勾选「排除」会将实体 ID 加入黑名单。每项最多 8 个别名，每个不超过 30 字。</small>
+            </div>
+            <p id="assistant-catalog-warning" class="error-text"></p>
+            <ul id="assistant-devices"></ul>
+            <div id="assistant-pages" class="inline-controls" hidden>
+              <button type="button" id="assistant-prev">上一页</button>
+              <span id="assistant-page"></span>
+              <button type="button" id="assistant-next">下一页</button>
+            </div>
+          </fieldset>
+        </article>
+        <div class="inline-controls" id="assistant-actions">
+          <span id="assistant-notice" role="status"></span>
+          <button id="assistant-reset" type="button" disabled>还原修改</button>
+          <button id="assistant-save" type="button" class="primary" disabled>保存并应用</button>
+        </div>
+      </section>
+      <section id="sensors" hidden>
+        <div class="title"><h1>传感器</h1></div>
+        <div class="sensor-grid">
+          <form id="light-sensor-form" class="card settings-form">
+            <div class="card-heading"><h2>光照传感器</h2></div>
+            <div class="compact-fields">
+              <label>数据来源<select name="source">
+                <option value="disabled">禁用</option>
+                <option value="test">测试值</option>
+                <option value="sensor">传感器</option>
+                <option value="ha">HA 实体</option>
+              </select></label>
+              <div class="compact-group" id="light-test-options" hidden>
+                <label>测试值（lx）<input name="test_value" type="number" min="0" step="any" required></label>
+              </div>
+              <div class="compact-group" id="light-i2c-options" hidden>
+                <label>传感器型号<select name="model"><option value="bh1750">BH1750</option></select></label>
+                <label>I²C 总线号<input name="i2c_bus" type="number" min="0" step="1" required></label>
+                <label>I²C 地址<input name="i2c_address" type="text" required placeholder="0x23"></label>
+              </div>
+              <div class="compact-group" id="light-ha-options" hidden>
+                <label>HA 光照实体 ID<input name="entity_id" type="text" placeholder="sensor.illuminance" pattern="[a-z0-9_]+[.][a-z0-9_]+" required></label>
+                <small>通过 HA WebSocket 订阅，不使用更新间隔。</small>
+              </div>
+              <div class="compact-group" id="light-sampling-options" hidden>
+                <label id="light-update-interval-field">更新间隔（ms）<input name="update_interval_ms" type="number" min="1" step="1" required></label>
+                <label class="full-field">过滤器（JavaScript）
+                  <textarea name="filter_js" rows="5" spellcheck="false" autocapitalize="off" aria-describedby="light-filter-help"
+                    placeholder="let lux = x - 2;&#10;if (lux &lt; 0) lux = 0;&#10;return lux;"></textarea>
+                  <small id="light-filter-help">x 是输入照度。返回数值以发布，返回 null 跳过本次读数。</small>
+                </label>
+              </div>
+            </div>
+            <div class="card-actions"><button class="primary">保存并应用</button></div>
+          </form>
+          <article class="card readings-card">
+            <div class="card-heading"><h2>光照读数</h2></div>
+            <dl class="sensor-readings">
+              <div><dt>状态</dt><dd id="light-status"></dd></div>
+              <div><dt>原始读数</dt><dd id="light-raw">—</dd></div>
+              <div><dt>滤波读数</dt><dd id="light-filtered">—</dd></div>
+            </dl>
+          </article>
+        </div>
+        <div class="sensor-grid">
+          <form id="climate-sensor-form" class="card settings-form">
+            <div class="card-heading"><h2>温湿度传感器</h2></div>
+            <div class="compact-fields">
+              <label>数据来源<select name="source">
+                <option value="disabled">禁用</option>
+                <option value="test">测试值</option>
+                <option value="sensor">传感器</option>
+                <option value="ha">HA 实体</option>
+              </select></label>
+              <div class="compact-group" id="climate-test-options" hidden>
+                <label>温度测试值（°C）<input name="test_temperature" type="number" min="-45" max="130" step="any" required></label>
+                <label>湿度测试值（%）<input name="test_humidity" type="number" min="0" max="100" step="any" required></label>
+              </div>
+              <div class="compact-group" id="climate-i2c-options" hidden>
+                <label>传感器型号<select name="model"><option value="sht2x">SHT2x</option><option value="sht30">SHT30-DIS</option></select></label>
+                <label>I²C 总线号<input name="i2c_bus" type="number" min="0" step="1" required></label>
+                <label>I²C 地址<select name="i2c_address"><option value="0x40">0x40</option><option value="0x44">0x44</option><option value="0x45">0x45</option></select>
+                  <small>按外设检测中的响应地址选择。</small>
+                </label>
+              </div>
+              <div class="compact-group" id="climate-ha-options" hidden>
+                <label>HA 温度实体 ID<input name="temperature_entity_id" type="text" placeholder="sensor.temperature" pattern="[a-z0-9_]+[.][a-z0-9_]+" required></label>
+                <label>HA 湿度实体 ID<input name="humidity_entity_id" type="text" placeholder="sensor.humidity" pattern="[a-z0-9_]+[.][a-z0-9_]+" required></label>
+                <small>分别订阅两个实体，均读取 state 数值；不使用更新间隔。</small>
+              </div>
+              <div class="compact-group" id="climate-sampling-options" hidden>
+                <label id="climate-update-interval-field">更新间隔（ms）<input name="update_interval_ms" type="number" min="1" step="1" required></label>
+                <label class="full-field">温度过滤器（JavaScript）
+                  <textarea name="temperature_filter_js" rows="3" spellcheck="false" autocapitalize="off" placeholder="return x;"></textarea>
+                  <small>x 是输入温度，单位 °C。返回 null 可跳过本次读数。</small>
+                </label>
+                <label class="full-field">湿度过滤器（JavaScript）
+                  <textarea name="humidity_filter_js" rows="3" spellcheck="false" autocapitalize="off" placeholder="return x;"></textarea>
+                  <small>x 是输入相对湿度，单位 %。返回 null 可跳过本次读数。</small>
+                </label>
+              </div>
+            </div>
+            <div class="card-actions"><button class="primary">保存并应用</button></div>
+          </form>
+          <article class="card readings-card">
+            <div class="card-heading"><h2>温湿度读数</h2></div>
+            <dl class="sensor-readings">
+              <div><dt>温度原始值</dt><dd id="climate-temperature-raw">—</dd></div>
+              <div><dt>温度</dt><dd id="climate-temperature">—</dd></div>
+              <div><dt>温度状态</dt><dd id="climate-temperature-status"></dd></div>
+              <div><dt>湿度原始值</dt><dd id="climate-humidity-raw">—</dd></div>
+              <div><dt>湿度</dt><dd id="climate-humidity">—</dd></div>
+              <div><dt>湿度状态</dt><dd id="climate-humidity-status"></dd></div>
+            </dl>
+          </article>
+        </div>
+        <div class="sensor-grid">
+          <form id="radar-sensor-form" class="card settings-form">
+            <div class="card-heading"><h2>雷达传感器</h2></div>
+            <div class="compact-fields">
+              <label>数据来源<select name="source">
+                <option value="disabled">禁用</option>
+                <option value="test">测试值</option>
+                <option value="sensor">传感器</option>
+                <option value="ha">HA 实体</option>
+              </select></label>
+              <div class="compact-group" id="radar-ha-options" hidden>
+                <label>HA 雷达实体 ID<input name="entity_id" type="text" placeholder="binary_sensor.presence" pattern="binary_sensor[.][a-z0-9_]+" required></label>
+                <small>仅接受 binary_sensor；不使用 UART。</small>
+              </div>
+              <div class="compact-group" id="radar-test-options" hidden>
+                <label class="check"><input name="test_moving" type="checkbox">检测到运动目标</label>
+                <label class="check"><input name="test_still" type="checkbox">检测到静止目标</label>
+                <label class="check"><input name="test_bluetooth" type="checkbox">蓝牙开启</label>
+              </div>
+              <div class="compact-group" id="radar-uart-options" hidden>
+                <label>传感器型号<select name="model"><option value="ld2410b">LD2410B</option></select></label>
+                <label>UART 总线号<input name="uart_bus" type="number" min="0" step="1" required></label>
+                <label>波特率<input name="baud_rate" type="number" min="1" max="4000000" step="1" required></label>
+                <label>数据位<input name="data_bits" type="number" min="5" max="8" step="1" required></label>
+                <label>校验<select name="parity">
+                  <option value="NONE">NONE</option><option value="EVEN">EVEN</option><option value="ODD">ODD</option>
+                </select></label>
+                <label>停止位<select name="stop_bits"><option value="1">1</option><option value="2">2</option></select></label>
+                <label>硬件流控<select name="flow_control">
+                  <option value="false">禁用</option><option value="true">启用</option>
+                </select></label>
+              </div>
+            </div>
+            <div class="card-actions"><button class="primary">保存并应用</button></div>
+          </form>
+          <article class="card readings-card">
+            <div class="card-heading"><h2>雷达状态</h2></div>
+            <dl class="sensor-readings">
+              <div><dt>连接</dt><dd id="radar-status">—</dd></div>
+              <div><dt>占用</dt><dd id="radar-occupancy">—</dd></div>
+              <div data-radar-uart-only><dt>运动目标</dt><dd id="radar-moving-target">—</dd></div>
+              <div data-radar-uart-only><dt>静止目标</dt><dd id="radar-still-target">—</dd></div>
+              <div data-radar-uart-only><dt>蓝牙</dt><dd id="radar-bluetooth-state">—</dd></div>
+            </dl>
+            <div class="card-actions inline-controls" id="radar-bluetooth-control" data-radar-uart-only>
+              <button type="button" data-radar-bluetooth="switch.turn_on" disabled>开启蓝牙</button>
+              <button type="button" data-radar-bluetooth="switch.turn_off" disabled>关闭蓝牙</button>
+            </div>
+          </article>
+        </div>
+        <div class="sensor-grid" id="calendar-sensor">
+          <form id="calendar-sensor-form" class="card settings-form" autocomplete="off">
+            <div class="card-heading">
+              <h2>日历传感器</h2>
+              <label class="check"><input name="enabled" type="checkbox" disabled>启用</label>
+            </div>
+            <fieldset id="calendar-fields" disabled>
+              <div class="compact-fields">
+                <label>数据来源<select name="source">
+                  <option value="local">内置离线历表</option>
+                  <option value="api">自定义 API</option>
+                </select></label>
+                <div class="calendar-info">
+                  <strong>每天零点更新</strong>
+                  <small>使用面板本地日期，重启时优先读取当天缓存。</small>
+                </div>
+                <small class="full-field">离线历表来自<a href="https://www.hko.gov.hk/tc/gts/time/conversion.htm" target="_blank" rel="noopener noreferrer">香港天文台《公历与农历对照表》</a>，涵盖 1901～2100 年的农历、生肖和节气。法定假日和调休需由 API 提供。</small>
+                <div class="compact-group" id="calendar-api-options" hidden>
+                  <label class="check full-field"><input type="checkbox" name="fallback">请求失败时回退到离线历表</label>
+                  <div class="full-field calendar-request">
+                    <label>请求方式<select name="method"><option>GET</option><option>POST</option></select></label>
+                    <label>请求地址<input name="url" type="text" inputmode="url" spellcheck="false" autocapitalize="off" required placeholder="https://example.com/calendar/{date}"></label>
+                  </div>
+                  <small class="full-field">地址和请求体可使用 {date}（YYYY-MM-DD）、{year}、{month}、{day}。月、日均为两位数字。</small>
+                  <label class="full-field">请求头（JSON 对象，可选）
+                    <textarea name="headers" rows="3" spellcheck="false" autocapitalize="off" placeholder='{"Authorization": "Bearer …"}'></textarea>
+                  </label>
+                  <label class="full-field" id="calendar-body-field">请求体（可选）
+                    <textarea name="body" rows="3" spellcheck="false" autocapitalize="off" placeholder='{"date": "{date}"}'></textarea>
+                  </label>
+                  <small class="full-field" id="calendar-hidden-note" hidden>已保存的地址、请求头值和请求体以 ******** 显示。保留星号可沿用原值，更换地址时请重新填写凭证。</small>
+                  <div class="full-field calendar-timing">
+                    <label>超时（ms）<input name="timeout_ms" type="number" min="200" max="30000" required></label>
+                    <label>重试次数<input name="retries" type="number" min="0" max="5" required></label>
+                    <label>重试间隔（ms）<input name="retry_interval_ms" type="number" min="1000" max="3600000" required></label>
+                  </div>
+                  <div class="full-field calendar-info">
+                    <strong>响应字段映射</strong>
+                    <small>全部留空时读取 JSON 顶层同名字段。填写后只读取指定路径，未映射的农历和节气由离线历表补齐。</small>
+                  </div>
+                  <div id="calendar-mapping" class="compact-group"></div>
+                </div>
+              </div>
+            </fieldset>
+            <div class="card-actions">
+              <button id="calendar-save" class="primary" type="submit" disabled>保存并应用</button>
+              <button id="calendar-test" type="button" hidden>测试请求</button>
+              <small id="calendar-notice" role="status"></small>
+            </div>
+            <div id="calendar-preview" hidden>
+              <strong>测试结果</strong>
+              <small>仅测试当前草稿，不更新实体或缓存。</small>
+              <h3>映射后的日历属性</h3>
+              <pre id="calendar-mapped"></pre>
+              <h3>原始响应（已脱敏）</h3>
+              <pre id="calendar-raw"></pre>
+            </div>
+          </form>
+          <article class="card readings-card">
+            <div class="card-heading">
+              <h2>当前日历</h2>
+              <button class="entity-copy" id="calendar-copy" type="button" title="复制实体 ID">panel.calendar</button>
+            </div>
+            <dl class="sensor-readings">
+              <div><dt>状态</dt><dd><span class="state-tag" id="calendar-state" role="status">读取中</span></dd></div>
+              <div><dt>日期</dt><dd id="calendar-date">—</dd></div>
+              <div><dt>农历</dt><dd id="calendar-lunar">—</dd></div>
+              <div><dt>节日</dt><dd id="calendar-festival">—</dd></div>
+              <div><dt>法定假日</dt><dd id="calendar-holiday">—</dd></div>
+              <div><dt>工作日</dt><dd id="calendar-workday">—</dd></div>
+              <div><dt>实际来源</dt><dd id="calendar-origin">—</dd></div>
+              <div><dt>最近更新</dt><dd id="calendar-updated">—</dd></div>
+              <div id="calendar-attempt-row" hidden><dt>请求进度</dt><dd id="calendar-attempt"></dd></div>
+              <div id="calendar-failure-row" hidden><dt>异常</dt><dd class="error-text" id="calendar-failure"></dd></div>
+            </dl>
+            <div class="card-actions">
+              <button type="button" id="calendar-refresh">刷新状态</button>
+              <details id="calendar-details"><summary>实体属性</summary><pre id="calendar-attributes"></pre></details>
+            </div>
+          </article>
+        </div>
+        <article class="card sensor-diag">
+          <div class="card-heading"><h2>采集诊断</h2><span id="diag-state"></span></div>
+          <div class="diag-scroll">
+            <table aria-label="传感器采集诊断">
+              <thead><tr><th>通道</th><th>采集次数</th><th>过滤跳过</th><th>累计失败</th><th>连续失败</th><th>最近间隔</th><th>最近成功</th><th>最近失败</th></tr></thead>
+              <tbody id="diag-rows"></tbody>
+            </table>
+          </div>
+          <p>服务启动或该传感器配置变更后重新统计。过滤跳过仍算采集成功。串口雷达按目标帧计数，超时和连接错误计入失败。</p>
+        </article>
+      </section>
+      <section id="system" hidden>
+        <div class="title"><h1>系统管理</h1></div>
+        <form id="device-info" class="card settings-form">
+          <div class="card-heading"><h2>设备信息</h2></div>
+          <fieldset disabled>
+            <div class="compact-fields">
+              <label>设备名称
+                <input name="device_name" autocomplete="off" placeholder="例如 2F主卧控制面板">
+                <small>最多 30 个字符，登录页也会公开显示。留空恢复默认名称。</small>
+              </label>
+              <label>设备标识
+                <input name="device_id" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="rock3c-lvgl-hmi">
+                <small>用作 ESPHome 节点名。限 31 位小写字母、数字或连字符，首尾不可用连字符。留空恢复默认标识。</small>
+              </label>
+              <dl class="device-meta full-field">
+                <div><dt>系统主机名</dt><dd id="device-hostname">—</dd></div>
+                <div><dt>ESPHome MAC</dt><dd id="device-mac">—</dd></div>
+              </dl>
+            </div>
+            <div class="card-actions">
+              <button type="submit" class="primary">保存并应用</button>
+              <small>更改名称或标识后，已连接的 ESPHome 客户端需要重新连接。</small>
+            </div>
+          </fieldset>
+        </form>
+        <div class="display-grid">
+          <form id="admin-password" class="card settings-form">
+            <div class="card-heading"><h2>管理员密码</h2></div>
+            <div class="compact-fields">
+              <label>当前密码<input name="current_password" type="password" autocomplete="current-password" maxlength="256" required></label>
+              <label>新密码<input name="new_password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+              <label>确认新密码<input name="confirm_password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+            </div>
+            <div class="card-actions"><button type="submit" class="primary">修改密码</button></div>
+          </form>
+          <div class="system-controls">
+            <article class="card settings-form">
+              <div class="card-heading"><h2>设备操作</h2><p id="system-console-status" class="state-tag" role="status"></p></div>
+              <div class="card-actions inline-controls">
+                <button type="button" data-system-button="panel.temporary_console" disabled>临时控制台</button>
+                <button type="button" data-system-button="panel.system_reboot" disabled>系统重启</button>
+              </div>
+            </article>
+            <form id="system-power" class="card settings-form">
+              <div class="card-heading"><h2>电源策略</h2><p id="system-performance-status" class="state-tag" role="status"></p></div>
+              <div class="compact-fields">
+                <label>策略<select name="power_policy">
+                  <option value="factory">原厂策略</option>
+                  <option value="screen-performance">亮屏时高性能</option>
+                </select></label>
+              </div>
+              <div class="card-actions"><button type="submit" class="primary">保存并应用</button></div>
+            </form>
+          </div>
+        </div>
+        <article class="card" id="performance">
+          <div class="card-heading">
+            <h2>LVGL性能诊断</h2>
+            <span id="perf-status" role="status" class="state-tag">等待连接</span>
+          </div>
+          <div class="perf-body">
+            <form class="inline-controls" id="perf-form">
+              <label>采集时长（秒）<input id="perf-seconds" type="number" required min="1" max="600" step="1" value="60" disabled></label>
+              <button type="button" id="perf-save" disabled>保存时长</button>
+              <button type="submit" class="primary" id="perf-start" disabled>开始采集</button>
+              <button type="button" id="perf-stop" disabled>提前停止</button>
+              <a class="button" id="perf-export" hidden download>导出 CSV</a>
+            </form>
+            <p id="perf-tip"></p>
+            <p id="perf-error" role="alert"></p>
+            <progress id="perf-progress" value="0" max="60" aria-label="本次采集进度"></progress>
+            <dl id="perf-metrics" class="perf-grid"></dl>
+            <div class="inline-controls">
+              <h3>实时 FPS 与渲染耗时</h3>
+              <select id="perf-window" aria-label="图表时间范围">
+                <option value="10">最近 10 秒</option>
+                <option value="60" selected>最近 60 秒</option>
+                <option value="0">本次全部</option>
+              </select>
+            </div>
+            <canvas id="perf-fps" role="img" aria-label="实时 FPS，静止及按需刷新时显示屏幕目标帧率"></canvas>
+            <canvas id="perf-render" role="img" aria-label="逐帧渲染耗时，单位毫秒，红色虚线表示单帧预算"></canvas>
+            <p>静止和按需刷新时，实时 FPS 与上屏间隔显示屏幕目标值。连续刷新时，实时 FPS 显示最近一秒的活动帧率，曲线按每次翻页间隔绘制。全程活动 FPS 和漏刷只统计连续刷新。渲染耗时与 CSV 保留实测数据。红色虚线表示单帧预算，橙点表示漏刷，采集缺口留空。</p>
+            <h3 id="perf-drag-title">三维模型拖动</h3>
+            <dl id="perf-drag" class="perf-grid" aria-labelledby="perf-drag-title"></dl>
+            <p>采集时连续拖动模型，实时值取最近一秒的连续拖动片段。翻页 FPS 统计屏幕更新，视角 FPS 只统计相机角度变化。重复显示同一视角会计入重复率。触摸到上屏取有新输入时最新触摸报告到翻页的平均时间。无有效样本时显示“—”。</p>
+          </div>
+        </article>
+      </section>
+      <section id="api" hidden>
+        <div class="title"><h1>API 管理</h1></div>
+        <form id="connections">
+          <div class="connection-grid">
+            <article class="card settings-form">
+              <div class="card-heading"><h2>Home Assistant WebSocket</h2><p id="ha-status" class="state-tag"></p></div>
+              <div class="connection-fields">
+                <label>HA 地址<input name="ha_url" placeholder="http://homeassistant.local:8123"></label>
+                <label>长期访问令牌<input name="ha_token" type="password" autocomplete="new-password"></label>
+              </div>
+            </article>
+            <article class="card settings-form">
+              <div class="card-heading"><h2>ESPHome Native API</h2><p id="native-status" class="state-tag"></p></div>
+              <div class="connection-fields">
+                <dl class="device-meta">
+                  <div><dt>设备名称</dt><dd id="native-friendly-name">—</dd></div>
+                  <div><dt>节点名</dt><dd id="native-name">—</dd></div>
+                </dl>
+                <label class="check"><input name="native_enabled" type="checkbox">启用 ESPHome 原生 API 服务</label>
+                <label>Noise 加密密钥<input name="native_key" readonly autocomplete="off" placeholder="启用后生成"></label>
+                <label class="check"><input name="rotate_key" type="checkbox">保存时重新生成密钥</label>
+              </div>
+            </article>
+          </div>
+          <div class="page-actions"><button class="primary">保存并应用</button></div>
+        </form>
+        <form id="entity-exposure" class="card entity-card">
+          <div class="card-heading"><h2>实体清单</h2><span id="entity-count" class="state-tag"></span></div>
+          <div id="entity-tabs" class="entity-tabs" role="tablist" aria-label="实体类型"></div>
+          <div id="entity-type-panels"></div>
+          <div class="page-actions"><button class="primary" type="submit" disabled>保存实体暴露</button></div>
+        </form>
+        <dialog id="entity-detail" aria-labelledby="entity-detail-title">
+          <header>
+            <div><h2 id="entity-detail-title"></h2><code id="entity-detail-id"></code></div>
+            <button id="entity-detail-close" type="button" autofocus>关闭</button>
+          </header>
+          <div class="entity-detail-body">
+            <p id="entity-detail-status" role="status"></p>
+            <div id="entity-detail-values" hidden>
+              <div class="entity-state-block">
+                <div>主状态 <code>state</code> <span class="state-tag" id="entity-detail-availability"></span></div>
+                <strong id="entity-detail-state"></strong>
+              </div>
+              <dl id="entity-detail-times"></dl>
+              <h3>属性 <code>attributes</code></h3>
+              <dl id="entity-detail-attributes"></dl>
+            </div>
+          </div>
+          <footer><small>仅在打开或手动刷新时读取</small><button type="button" id="entity-detail-refresh" class="primary">刷新</button></footer>
+        </dialog>
+      </section>
+      <p id="message" role="status" aria-live="polite" aria-atomic="true"></p>
+    </main>
+  </div>
+</body>
+</html>

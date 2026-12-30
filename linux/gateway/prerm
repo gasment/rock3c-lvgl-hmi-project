@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop rock3c-lvgl-hmi-uart.timer rock3c-lvgl-hmi-uart.service rock3c-lvgl-hmi.service
+    if [ -d /sys/module/hmi_gpio_bias ]; then rmmod hmi_gpio_bias || true; fi
+fi

@@ -1,0 +1,12 @@
+[Unit]
+Description=Collect ROCK 3C LVGL HMI UART activity counters
+
+[Service]
+Type=oneshot
+RuntimeDirectory=rock3c-lvgl-hmi-hardware
+RuntimeDirectoryPreserve=yes
+ExecStart=/opt/rock3c-lvgl-hmi/bin/read-uart-activity
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

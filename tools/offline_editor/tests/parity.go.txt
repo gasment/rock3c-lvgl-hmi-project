@@ -1,0 +1,96 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"rock3c_lvgl_hmi/backend/binding"
+	"rock3c_lvgl_hmi/backend/editor"
+	"testing"
+	"time"
+)
+
+// Run via go test -overlay. The fixture stays outside the published site.
+func TestOfflineParity(t *testing.T) {
+	var a struct {
+		Doc      editor.Document
+		Frame    editFrame
+		States   map[string]binding.Entity
+		Computed []binding.Computed
+	}
+	b, err := os.ReadFile(os.Getenv("OFFLINE_CAPTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(b, &a); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	var s editSession
+	r, err := s.lower.Lower(a.Doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theme := "light"
+	if a.States["panel.theme_current"].State == "dark" {
+		theme = "dark"
+	}
+	globals := map[string]string{"--group-theme": theme}
+	p, err := s.styles.Compile(cssNodes(r.Nodes), s.lower.Sheet, s.lower.GridResolved, s.lower.Templates, globals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filterResourceSlots(p, r.Bindings)
+	defs := previewDefinitions(r.Bindings, p)
+	snap := binding.Snapshot{States: a.States, CSS: p.Variables(globals), Theme: object{"name": theme}}
+	vals, err := s.engine.Evaluate(defs, a.Computed, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("native lower + CSS + bindings %s", time.Since(start))
+	if n := len(r.Nodes); n > 0 && r.Nodes[n-1].Type == "toast" {
+		r.Nodes = r.Nodes[:n-1]
+	}
+	normalize := func(v any) any {
+		var obj any
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = json.Unmarshal(b, &obj); err != nil {
+			t.Fatal(err)
+		}
+		return obj
+	}
+	if !reflect.DeepEqual(normalize(a.Frame.Nodes), normalize(r.Nodes)) {
+		t.Error("nodes differ")
+	}
+	if a.Frame.Sheet != p.PreviewCSS {
+		t.Error("CSS differs")
+	}
+	if !reflect.DeepEqual(snap.CSS, a.Frame.Variables) {
+		t.Error("variables differ")
+	}
+	missing, failures := 0, 0
+	for _, v := range vals {
+		address := defs[v.ID-1].Target
+		key := previewAddress(address)
+		got, ok := a.Frame.Resolved[key]
+		if address.Property == "visible" {
+			got, ok = a.Frame.Visible[address.Widget]
+		}
+		if v.Error != "" {
+			failures++
+		}
+		if !ok || v.Error != got.Error || !reflect.DeepEqual(normalize(v.Value), normalize(got.Value)) {
+			missing++
+			if missing <= 6 {
+				t.Logf("different binding %d (%s), found %t, has error %t/%t", v.ID, address.Property, ok, v.Error != "", got.Error != "")
+			}
+		}
+	}
+	t.Logf("bindings %d, resolved %d, visibility %d, same-input errors %d, mismatches %d", len(vals), len(a.Frame.Resolved), len(a.Frame.Visible), failures, missing)
+	if missing != 0 || len(vals) != len(a.Frame.Resolved)+len(a.Frame.Visible) {
+		t.Fail()
+	}
+}

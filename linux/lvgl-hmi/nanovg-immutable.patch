@@ -1,0 +1,21 @@
+--- a/src/draw/nanovg/lv_nanovg_image_cache.c
++++ b/src/draw/nanovg/lv_nanovg_image_cache.c
+@@ -146,3 +146,12 @@
+     item.u = u;
+-    item.src_buf = *decoded;
++    /* USER1 is reserved by the HMI resource manager for immutable pixels.
++     * The manager drops all associated textures before freeing an entry. */
++    bool immutable = lv_image_src_get_type(src) == LV_IMAGE_SRC_VARIABLE &&
++                     (((const lv_image_dsc_t *)src)->header.flags & LV_IMAGE_FLAGS_USER1);
++    if(immutable) {
++        item.src_buf.header = decoded->header;
++        item.src_buf.data = decoded->data;
++        item.src_buf.data_size = decoded->data_size;
++    }
++    else item.src_buf = *decoded;
+     item.image_flags = image_flags;
+@@ -158,3 +167,3 @@
+-    if(!decoder_dsc.cache_entry) {
++    if(!decoder_dsc.cache_entry && !immutable) {
+         int image_handle = image_get_handle_uncached(u, &item, src);
+         lv_image_decoder_close(&decoder_dsc);

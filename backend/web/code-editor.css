@@ -1,0 +1,112 @@
+.codebox {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  border-radius: 8px;
+  background: #f6f9fc;
+}
+#fields > .codebox {
+  height: 100%;
+}
+.codebox textarea,
+#assetDialog .codebox textarea,
+.codebox .guides {
+  display: block;
+  position: relative;
+  box-sizing: border-box;
+  margin: 0;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  font:
+    14px/22px Consolas,
+    monospace;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  background: transparent;
+  color: #163650;
+  outline-offset: -2px;
+}
+.codebox textarea {
+  height: 100%;
+  border-color: #d2dee7;
+}
+dialog .codebox textarea {
+  height: 54vh;
+}
+#assetDialog .codebox textarea {
+  height: 30vh;
+}
+.codebox .guides {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: visible;
+}
+.guide-row {
+  height: 22px;
+  background: repeating-linear-gradient(
+    90deg,
+    #afc8d9 0 1px,
+    transparent 1px 2ch
+  );
+}
+.codebox.foldable textarea,
+#assetDialog .codebox.foldable textarea,
+.codebox.foldable .guides {
+  padding-left: 29px;
+}
+.codebox .fold-gutter {
+  position: absolute;
+  inset: 0 auto auto 1px;
+  z-index: 1;
+  width: 24px;
+}
+.codebox .fold-toggle,
+.codebox .fold-all {
+  position: absolute;
+  padding: 0;
+  width: 23px;
+  height: 22px;
+  font: 16px/22px system-ui, sans-serif;
+  border: 0;
+  border-radius: 4px;
+  background: #f6f9fc;
+  color: #59768c;
+  cursor: pointer;
+}
+.codebox .fold-toggle.fold-child {
+  left: 6px;
+  width: 17px;
+  font-size: 13px;
+}
+.codebox .fold-all {
+  right: 17px;
+  top: 3px;
+  opacity: .85;
+}
+.codebox .fold-toggle:hover,
+.codebox .fold-all:hover,
+.codebox .fold-toggle[aria-expanded="false"] {
+  background: #dcedf1;
+  color: #006e6c;
+}
+.codebox .lint { z-index: 2; }
+.lint:not([hidden]) {
+  display: block;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #fff0ea;
+  color: #952c19;
+  padding: 6px;
+  pointer-events: none;
+}
+.codebox:has(.lint:not([hidden])) textarea {
+  padding-bottom: 54px;
+}

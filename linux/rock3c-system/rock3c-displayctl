@@ -1,0 +1,143 @@
+#!/bin/bash
+set -euo pipefail
+bl=/sys/class/backlight/rock3c-waveshare
+state=/var/lib/rock3c-display
+boot=/boot/extlinux/extlinux.conf
+touch_name='Waveshare GT9271 (ROCK 3C)'
+die() { printf '错误：%s\n' "$*" >&2; exit 1; }
+need_root() { [[ $EUID == 0 ]] || die '此操作需要 sudo'; }
+need_backlight() { [[ -d $bl ]] || die 'DSI 背光当前不可用'; }
+
+set_output() (
+    need_root
+    local output=$1 temporary fast_kernel current_default default_label=
+    [[ $output == dsi || $output == dsi-stock || $output == hdmi ]] || die 'output 只接受 dsi、dsi-stock 或 hdmi'
+    [[ -f $state/paths ]] || die '缺少部署配置'
+    mapfile -t paths <"$state/paths"
+    [[ ${paths[2]} == "$(uname -r)" && -s ${paths[0]} && -s ${paths[1]} ]] ||
+        die '内核或设备树已变化，请重新运行部署脚本'
+    exec 9>"$state/config.lock"
+    flock -x 9
+    fast_kernel="/boot/vmlinuz-${paths[2]}-rock3c-dsi"
+    if [[ ${2:-} == remove-fast-kernel ]]; then
+        fast_kernel=
+        current_default=$(awk 'tolower($1)=="default" {print $2; exit}' "$boot")
+        case $current_default in
+            rock3c-hdmi) output=hdmi ;;
+            rock3c-dsi|rock3c-dsi-stock|'') output=dsi-stock ;;
+            *)
+                [[ $current_default =~ ^[[:alnum:]_.:+-]+$ ]] || die '现有默认启动项无效'
+                default_label=$current_default ;;
+        esac
+    elif [[ ! -s $fast_kernel ]]; then
+        fast_kernel=
+    fi
+    temporary=$(mktemp "$boot.rock3c.XXXXXX")
+    trap 'rm -f -- "$temporary"' EXIT
+    awk -v profile="$output" -v default_label="$default_label" -v fast_kernel="$fast_kernel" -v dsi_dtb="${paths[0]}" -v hdmi_dtb="${paths[1]}" \
+        -f /usr/local/lib/rock3c-display/profiles.awk "$state/stock.conf" "$boot" >"$temporary"
+    chmod --reference="$boot" "$temporary"
+    mv -f -- "$temporary" "$boot"
+    sync
+    printf '下一次启动使用 %s。执行 sudo reboot 生效。\n' "$output"
+)
+
+status() {
+    local active=stock pending=stock value=null fade=null panel=unavailable touch=false pwm
+    if grep -Eq '(^| )rock3c_output=dsi( |$)' /proc/cmdline; then active=dsi; fi
+    if grep -Eq '(^| )rock3c_output=hdmi( |$)' /proc/cmdline; then active=hdmi; fi
+    case $(awk 'tolower($1)=="default" {print $2; exit}' "$boot") in
+        rock3c-dsi|rock3c-dsi-stock) pending=dsi ;;
+        rock3c-hdmi) pending=hdmi ;;
+    esac
+    if [[ -r $bl/actual_brightness && -r $bl/fade_ms ]]; then
+        pwm=$(<"$bl/actual_brightness")
+        value=$(((pwm * 100 + 127) / 255))
+        fade=$(<"$bl/fade_ms")
+        panel=$(<"$bl/panel_state")
+    fi
+    local scanout=null
+    if [[ -r $bl/scanout_active ]]; then
+        if [[ $(<"$bl/scanout_active") == 1 ]]; then scanout=true; else scanout=false; fi
+    fi
+    local live_dcs=false
+    if [[ -r $bl/live_dcs_enabled && $(<"$bl/live_dcs_enabled") == 1 ]]; then
+        live_dcs=true
+    fi
+    if grep -Fq "$touch_name" /proc/bus/input/devices; then touch=true; fi
+    printf '{"output":"%s","next_output":"%s","brightness":%s,"fade_ms":%s,"panel":"%s","touch":%s,"scanout":%s,"live_dcs":%s}\n' \
+        "$active" "$pending" "$value" "$fade" "$panel" "$touch" "$scanout" "$live_dcs"
+}
+
+brightness() {
+    need_backlight
+    local percent=$1
+    [[ $percent =~ ^([0-9]{1,2}|100)$ ]] || die '亮度范围为 0–100'
+    percent=$((10#$percent))
+    printf '%s\n' "$(((percent * 255 + 50) / 100))" >"$bl/brightness"
+    if ((percent > 0)) && [[ $(<"$bl/bl_power") != 0 ]]; then
+        printf '0\n' >"$bl/bl_power"
+    fi
+}
+
+power() {
+    need_backlight
+    case $1 in
+        off) printf '4\n' >"$bl/bl_power" ;;
+        on)
+            if [[ $(<"$bl/brightness") == 0 ]]; then
+                cat "$bl/resume_brightness" >"$bl/brightness"
+            fi
+            printf '0\n' >"$bl/bl_power" ;;
+        *) die 'power 只接受 on 或 off' ;;
+    esac
+}
+
+uninstall() (
+    need_root
+    [[ -s $state/original.conf && -s $state/paths ]] || die '找不到安装备份'
+    local temporary
+    exec 9>"$state/config.lock"
+    flock -x 9
+    mapfile -t paths <"$state/paths"
+    [[ ${paths[0]} == /usr/lib/linux-image-*/rockchip/rk3566-rock-3c-system-dsi.dtb &&
+       ${paths[2]} =~ ^[[:alnum:]_.+-]+$ ]] || die '安装记录无效'
+    temporary=$(mktemp "$boot.rock3c.XXXXXX")
+    trap 'rm -f -- "$temporary"' EXIT
+    chmod --reference="$boot" "$temporary"
+    cat "$state/original.conf" >"$temporary"
+    mv -f -- "$temporary" "$boot"
+    systemctl disable --now rock3c-touch.service
+    systemctl disable rock3c-panel.service
+    rm -f -- "${paths[0]}" "/lib/modules/${paths[2]}/extra/rock3c_panel.ko" \
+        /etc/systemd/system/rock3c-panel.service /etc/systemd/system/rock3c-touch.service \
+        /etc/X11/xorg.conf.d/81-rock3c-dsi.conf /etc/X11/xorg.conf.d/82-rock3c-touch.conf \
+        /etc/udev/rules.d/81-rock3c-backlight.rules
+    if [[ -f $state/installed-touch.conf ]] &&
+        cmp -s "$state/installed-touch.conf" /etc/default/rock3c-touch; then
+        rm -f -- /etc/default/rock3c-touch
+    fi
+    rm -f -- "$state/installed-touch.conf"
+    depmod "${paths[2]}"
+    systemctl daemon-reload
+    rm -f -- "$state/original.conf" "$state/stock.conf" "$state/paths" \
+        /usr/local/lib/rock3c-display/rock3c-touch /usr/local/lib/rock3c-display/profiles.awk \
+        /usr/local/lib/rock3c-display/weston.ini /usr/local/sbin/rock3c-displayctl
+    sync
+    printf '启动配置已恢复，执行 sudo reboot 生效。\n'
+)
+
+case ${1:-status} in
+    status) status ;;
+    brightness) brightness "${2:-}" ;;
+    fade)
+        need_backlight
+        [[ ${2:-} =~ ^[0-9]{1,5}$ ]] && ((10#$2 <= 60000)) || die '渐变时长范围为 0–60000 毫秒'
+        printf '%s\n' "$((10#$2))" >"$bl/fade_ms" ;;
+    power) power "${2:-}" ;;
+    output) set_output "${2:-}" ;;
+    remove-fast-kernel) set_output dsi-stock remove-fast-kernel ;;
+    uninstall) uninstall ;;
+    *) die '用法：rock3c-displayctl status|brightness <0-100>|fade <ms>|power <on|off>|output <dsi|dsi-stock|hdmi>|uninstall' ;;
+esac
+

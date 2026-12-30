@@ -1,0 +1,86 @@
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -263,7 +263,9 @@
+ 
+     bind_layer_framebuffer(new_layer);
+ 
+-    if(new_layer->user_data) {
++    /* Nested masks switch away from the parent and back mid-frame.
++     * Only the first bind of a newly acquired target may erase it. */
++    if(new_layer->user_data && lv_nanovg_fbo_first_bind(new_layer->user_data)) {
+         LV_PROFILER_DRAW_BEGIN_TAG("glClear");
+         glClearColor(0, 0, 0, 0);
+         glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+--- a/src/draw/nanovg/lv_nanovg_fbo_cache.h
++++ b/src/draw/nanovg/lv_nanovg_fbo_cache.h
+@@ -58,6 +58,9 @@
+ struct _lv_cache_entry_t * lv_nanovg_fbo_cache_get(struct _lv_draw_nanovg_unit_t * u, int width, int height, int flags,
+                                                    int format);
+ 
++/* True exactly once per offscreen layer, including pooled targets. */
++bool lv_nanovg_fbo_first_bind(struct _lv_cache_entry_t * entry);
++
+ /**
+  * @brief Release the FBO from the cache
+  * @param u pointer to the nanovg unit
+--- a/src/draw/nanovg/lv_nanovg_fbo_cache.c
++++ b/src/draw/nanovg/lv_nanovg_fbo_cache.c
+@@ -37,7 +37,10 @@
+     int flags;
+     enum NVGtexture format;
+ 
++    unsigned slot;
++
+     /* value */
++    bool first_bind;
+     struct NVGLUframebuffer * fbo;
+ } fbo_item_t;
+ 
+@@ -98,18 +101,30 @@
+     search_key.flags = flags;
+     search_key.format = format;
+ 
+-    lv_cache_entry_t * cache_node_entry = lv_cache_acquire(u->fbo_cache, &search_key, NULL);
+-    if(cache_node_entry == NULL) {
+-        cache_node_entry = lv_cache_acquire_or_create(u->fbo_cache, &search_key, NULL);
+-        if(cache_node_entry == NULL) {
+-            LV_LOG_ERROR("FBO cache creating failed");
++    /* Equal dimensions do not imply the same live layer. Never render a
++     * child into the texture its parent is still using. */
++    for(; search_key.slot < LV_NANOVG_FBO_CACHE_CNT; search_key.slot++) {
++        lv_cache_entry_t * entry = lv_cache_acquire_or_create(u->fbo_cache, &search_key, NULL);
++        if(!entry) break;
++        if(lv_cache_entry_get_ref(entry) == 1) {
++            fbo_item_t * item = lv_cache_entry_get_data(entry);
++            item->first_bind = true;
+             LV_PROFILER_DRAW_END;
+-            return NULL;
++            return entry;
+         }
++        lv_cache_release(u->fbo_cache, entry, NULL);
+     }
++    LV_LOG_ERROR("No free offscreen framebuffer");
++    LV_PROFILER_DRAW_END;
++    return NULL;
++}
+ 
+-    LV_PROFILER_DRAW_END;
+-    return cache_node_entry;
++bool lv_nanovg_fbo_first_bind(lv_cache_entry_t * entry)
++{
++    fbo_item_t * item = lv_cache_entry_get_data(entry);
++    bool first = item->first_bind;
++    item->first_bind = false;
++    return first;
+ }
+ 
+ void lv_nanovg_fbo_cache_release(struct _lv_draw_nanovg_unit_t * u, struct _lv_cache_entry_t * entry)
+@@ -156,6 +171,8 @@
+ 
+ static lv_cache_compare_res_t fbo_compare_cb(const fbo_item_t * lhs, const fbo_item_t * rhs)
+ {
++    if(lhs->slot != rhs->slot) return lhs->slot > rhs->slot ? 1 : -1;
++
+     if(lhs->width != rhs->width) {
+         return lhs->width > rhs->width ? 1 : -1;
+     }

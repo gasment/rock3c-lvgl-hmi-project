@@ -1,0 +1,17 @@
+--- a/src/draw/nanovg/lv_draw_nanovg_image.c
++++ b/src/draw/nanovg/lv_draw_nanovg_image.c
+@@ -99,5 +99,13 @@
+     /* original image matrix */
+     lv_matrix_t image_matrix;
+     lv_matrix_identity(&image_matrix);
+-    image_dsc_to_matrix(&image_matrix, coords->x1, coords->y1, dsc);
++    if(dsc->base.id1 == 0x31544f4dU && dsc->base.id2 == 0x484d4921U && dsc->base.user_data) {
++        /* The HMI player owns the matrix until this frame has been flushed.
++         * Clip in object space before transforming the source texture. */
++        const float * m = dsc->base.user_data;
++        nvgIntersectScissor(u->vg, m[6], m[7], m[8], m[9]);
++        nvgTransform(u->vg, m[0], m[1], m[2], m[3], m[4], m[5]);
++    } else {
++        image_dsc_to_matrix(&image_matrix, coords->x1, coords->y1, dsc);
++    }
+     lv_nanovg_transform(u->vg, &image_matrix);

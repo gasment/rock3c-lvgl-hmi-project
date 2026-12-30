@@ -1,0 +1,12 @@
+{
+  "version": 4,
+  "css": ":root { --accent: #2563eb; --last-key: none; }",
+  "children": [
+    {
+      "uid": "mx0",
+      "id": "mx0",
+      "type": "buttonmatrix",
+      "yaml": "one_checked: true\nchecked_button: {entity: panel.theme_current}\nrows:\n  - - {id: light, text: Light, checkable: true}\n    - {id: dark, text: Dark, checkable: true}"
+    }
+  ]
+}

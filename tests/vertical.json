@@ -1,0 +1,79 @@
+{
+  "version": 4,
+  "css": "",
+  "resources": "resources:\n  bold: {path: HarmonyOS_Sans_SC_Bold.ttf}\n  regular: {path: HarmonyOS_Sans_SC_Regular.ttf}\n  mdi: {path: mdi.ttf}",
+  "children": [
+    {
+      "uid": "settings",
+      "id": "settings",
+      "type": "blank",
+      "yaml": "x: 128\ny: 5\nwidth: 1142\nheight: 788",
+      "children": [
+        {
+          "uid": "about",
+          "id": "about",
+          "type": "blank",
+          "yaml": "x: 359\ny: 90\nwidth: 776\nheight: 546\nstyle: {padding: 10px, padding-top: 20px, padding-bottom: 20px}",
+          "children": [
+            {
+              "uid": "title",
+              "id": "title",
+              "type": "label",
+              "yaml": "x: 253\ny: 105\nwidth: 259\nheight: 61\ntext: '[[[ return \"Pwrby LVGL\"; ]]]'\nstyles:\n  text: {font-family: bold, font-size: 40px, color: '#ffffff', text-align: center}\n  container: {padding: 0px, align-content: center, justify-content: center}"
+            },
+            {
+              "uid": "rule",
+              "id": "rule",
+              "type": "line",
+              "yaml": "x: 185\ny: 235\nwidth: 392\nheight: 3\npoints: [{x: 0, y: 0}, {x: 380, y: 0}, {x: 380, y: 1}, {x: 0, y: 1}]\nstyles: {line: {stroke: '#ff2200', stroke-width: 1px, stroke-linecap: round}}"
+            },
+            {
+              "uid": "row",
+              "id": "row",
+              "type": "blank",
+              "yaml": "x: 170\ny: 235\nwidth: 405\nheight: 40\nstyle: {padding: 0px, padding-left: 5px, padding-right: 5px}",
+              "children": [
+                {
+                  "uid": "name",
+                  "id": "name",
+                  "type": "label",
+                  "yaml": "x: 0\ny: 0\nwidth: 180\nheight: 40\ntext: LVGL版本\nstyles:\n  text: {font-family: regular, font-size: 25px, color: '#ffffff', text-align: left}\n  container: {padding: 0px, align-content: center, justify-content: center}"
+                },
+                {
+                  "uid": "value",
+                  "id": "value",
+                  "type": "label",
+                  "yaml": "x: 200\ny: 0\nwidth: 180\nheight: 40\ntext: V9.6.0\nstyles:\n  text: {font-family: regular, font-size: 25px, color: '#ffffff', text-align: right}\n  container: {padding: 0px, align-content: center, justify-content: center}"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "uid": "glyphs",
+      "id": "glyphs",
+      "type": "button",
+      "yaml": "x: 10\ny: 10\nwidth: 225\nheight: 51\ntext: 意外离线 2\ntext2: \"\\U000F015B\"\nlayout_item: {text2: icon, text: title}\nstyles:\n  layout:\n    display: grid\n    grid-template-columns: 50px 1fr\n    grid-template-rows: 1fr\n    grid-template-areas: '\"icon title\"'\n    align-items: center\n  container:\n    default: {background: '#000000', padding: 0px, padding-right: 20px}\n  text:\n    default: {justify-self: start, align-self: center, color: white, font-family: regular, font-size: 25px}\n  text2:\n    default: {justify-self: center, align-self: center, color: white, font-family: mdi, font-size: 35px}"
+    },
+    {
+      "uid": "two_lines",
+      "id": "two_lines",
+      "type": "button",
+      "yaml": "x: 10\ny: 100\nwidth: 215\nheight: 100\ntext: \"意外离线\\n意外离线\"\nstyles:\n  layout: {display: flex, align-items: center, justify-content: center}\n  container:\n    default: {background: '#000000', padding: 0px}\n  text:\n    default: {align-self: center, color: white, font-family: regular, font-size: 25px}"
+    },
+    {
+      "uid": "wrapped_text",
+      "id": "wrapped_text",
+      "type": "label",
+      "yaml": "x: 10\ny: 225\nwidth: 215\nheight: 100\ntext: \"意外离线\\n意外离线\"\nstyles:\n  container: {background: '#000000', padding: 0px, align-content: center}\n  text: {text-align: center, color: white, font-family: regular, font-size: 25px}"
+    },
+    {
+      "uid": "six_lines",
+      "id": "six_lines",
+      "type": "button",
+      "yaml": "x: 10\ny: 350\nwidth: 215\nheight: 250\ntext: \"意外离线\\n意外离线\\n意外离线\\n意外离线\\n意外离线\\n意外离线\"\nstyles:\n  layout: {display: flex, align-items: center, justify-content: center}\n  container:\n    default: {background: '#000000', padding: 0px}\n  text:\n    default: {align-self: center, color: white, font-family: regular, font-size: 25px}"
+    }
+  ]
+}

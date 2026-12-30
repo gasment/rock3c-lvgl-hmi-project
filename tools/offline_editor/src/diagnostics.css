@@ -1,0 +1,42 @@
+#offlineDiagnostics {
+  width: min(520px, 94vw);
+  padding: 24px 26px 20px;
+  color: inherit;
+  overscroll-behavior: contain;
+}
+#offlineDiagnostics small {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--teal);
+}
+#offlineDiagnostics h2 {
+  margin: 6px 0 14px;
+  font-size: 20px;
+  line-height: 1.4;
+}
+#offlineDiagnostics ol {
+  margin: 0;
+  padding-inline-start: 22px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+#offlineDiagnostics li + li { margin-top: 8px; }
+#offlineDiagnostics li::marker { color: var(--teal); font-weight: 600; }
+#offlineDiagnostics p {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--editor-code, #f4f7fa);
+  color: var(--editor-muted, #52657d);
+}
+#offlineDiagnostics > div {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+#offlineDiagnostics .primary { padding-inline: 18px; }

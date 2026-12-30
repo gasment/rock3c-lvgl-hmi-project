@@ -1,0 +1,28 @@
+--- a/src/drivers/display/drm/lv_linux_drm_egl.c
++++ b/src/drivers/display/drm/lv_linux_drm_egl.c
+@@ -275,6 +275,25 @@
+         drmHandleEvent(ctx->fd, &event_ctx);
+     }
+     return status;
++}
++
++/* Use the same callbacks and buffers for the poll scheduler and EGL flush. */
++int lvgl_test_drm_dispatch(lv_display_t * display)
++{
++    return drm_do_page_flip(lv_display_get_driver_data(display), 0);
++}
++
++void lvgl_test_drm_pipeline(lv_display_t * display, bool enabled)
++{
++    lv_drm_ctx_t * ctx = lv_display_get_driver_data(display);
++    ctx->egl_ctx->vsync = enabled;
++}
++
++unsigned lvgl_test_drm_held_buffers(lv_display_t * display)
++{
++    const lv_drm_ctx_t * ctx = lv_display_get_driver_data(display);
++    return (ctx->gbm_bo_presented != NULL) + (ctx->gbm_bo_flipped != NULL) +
++           (ctx->gbm_bo_pending != NULL);
+ }
+ 
+ static void drm_on_page_flip(int fd, unsigned int frame, unsigned int sec, unsigned int usec, void * data)

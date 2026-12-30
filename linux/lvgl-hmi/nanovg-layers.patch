@@ -1,0 +1,29 @@
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -559,4 +559,11 @@
+                 /* The internal rendering uses RGBA format, which is switched to LVGL BGRA format during readback. */
+-                lv_cache_entry_t * entry = lv_nanovg_fbo_cache_get(u, lv_area_get_width(&layer->buf_area),
+-                                                                   lv_area_get_height(&layer->buf_area), 0, NVG_TEXTURE_RGBA);
++                /* The visible portion of a translated layer changes every frame.
++                 * Reuse power-of-two width buckets for large offscreen targets.
++                 * Keep the viewport and scissor at the exact logical dimensions. */
++                int w = lv_area_get_width(&layer->buf_area);
++                int h = lv_area_get_height(&layer->buf_area);
++                if(layer->parent && !layer->parent->parent && h >= 128 && h <= 1280 && w >= 128 && w <= 1280) {
++                    w = w <= 320 ? 320 : w <= 640 ? 640 : 1280;
++                }
++                lv_cache_entry_t * entry = lv_nanovg_fbo_cache_get(u, w, h, 0, NVG_TEXTURE_RGBA);
+                 layer->user_data = entry;
+--- a/src/draw/nanovg/lv_draw_nanovg_image.c
++++ b/src/draw/nanovg/lv_draw_nanovg_image.c
+@@ -157,2 +157,9 @@
+-    NVGpaint paint = nvgImagePattern(u->vg, img_ofs_x, img_ofs_y, img_w, img_h, 0, image_handle,
++    /* Keep one pixel per texel when a child layer occupies a subrect of a
++     * pooled texture. The path above still clips to its logical extent. */
++    int tex_w = img_w;
++    if(t->type == LV_DRAW_TASK_TYPE_LAYER) {
++        int tex_h;
++        nvgImageSize(u->vg, image_handle, &tex_w, &tex_h);
++    }
++    NVGpaint paint = nvgImagePattern(u->vg, img_ofs_x, img_ofs_y, tex_w, img_h, 0, image_handle,
+                                      dsc->opa / (float)LV_OPA_COVER);

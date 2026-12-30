@@ -1,0 +1,27 @@
+[Unit]
+Description=ROCK 3C LVGL HMI gateway
+After=network.target rock3c-panel.service rock3c-touch.service
+ConditionPathExists=/var/lib/rock3c-lvgl-hmi/account.json
+
+[Service]
+Type=simple
+NotifyAccess=main
+FileDescriptorStoreMax=160
+User=rock3c-lvgl-hmi
+Group=rock3c-lvgl-hmi
+WorkingDirectory=/opt/rock3c-lvgl-hmi
+StateDirectory=rock3c-lvgl-hmi
+StateDirectoryMode=0700
+RuntimeDirectory=rock3c-lvgl-hmi
+RuntimeDirectoryMode=0700
+Environment=HMI_PANEL=1
+Environment=HMI_SYSTEMD_MANAGEMENT=1
+Environment=HMI_ASSETS_DIR=/home/rock3c-lvgl-hmi-assets
+Environment=HMI_BIND=0.0.0.0
+Environment=HMI_PORT=8765
+EnvironmentFile=-/etc/default/rock3c-lvgl-hmi
+ExecStart=/opt/rock3c-lvgl-hmi/bin/hmi-gateway serve -data /var/lib/rock3c-lvgl-hmi -bind ${HMI_BIND} -port ${HMI_PORT}
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

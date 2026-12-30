@@ -1,0 +1,29 @@
+--- a/src/draw/nanovg/lv_draw_nanovg_line.c
++++ b/src/draw/nanovg/lv_draw_nanovg_line.c
+@@ -57,6 +57,17 @@
+         return;
+     }
+ 
++    /* Snap only the normal of an axial lv_line. Keep endpoints, diagonals
++     * and other draw tasks (charts, borders, etc.) in their own coordinates. */
++    bool axial = (p1_x == p2_x || p1_y == p2_y) && dsc->base.obj &&
++                 lv_obj_check_type(dsc->base.obj, &lv_line_class);
++    if(axial && (dsc->width & 1)) {
++        if(p1_y == p2_y)
++            p1_y = p2_y = (float)(int32_t)p1_y + 0.5f;
++        else
++            p1_x = p2_x = (float)(int32_t)p1_x + 0.5f;
++    }
++
+     float half_w = dsc->width * 0.5f;
+ 
+     lv_area_t rel_clip_area;
+@@ -77,7 +88,7 @@
+ 
+     float dx = p2_x - p1_x;
+     float dy = p2_y - p1_y;
+-    float inv_dl = nvg_math_inv_sqrtf(SQ(dx) + SQ(dy));
++    float inv_dl = axial ? 1.0f / fabsf(dx + dy) : nvg_math_inv_sqrtf(SQ(dx) + SQ(dy));
+     float w_dx = dsc->width * dy * inv_dl;
+     float w_dy = dsc->width * dx * inv_dl;
+     float w2_dx = w_dx / 2;

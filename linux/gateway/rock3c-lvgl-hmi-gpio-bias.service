@@ -1,0 +1,14 @@
+[Unit]
+Description=ROCK 3C HMI GPIO input bias support
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/insmod /opt/rock3c-lvgl-hmi/hmi_gpio_bias.ko
+ExecStart=/usr/bin/udevadm settle --timeout=4
+ExecStart=/usr/bin/test -c /dev/hmi_gpio_bias
+CapabilityBoundingSet=CAP_SYS_MODULE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=9

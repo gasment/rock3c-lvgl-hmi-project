@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+if [ "$1" = configure ]; then
+    service=rock3c-lvgl-hmi
+    data="/var/lib/$service"
+    assets="/home/$service-assets"
+    if ! getent passwd "$service" >/dev/null; then
+        adduser --system --group --no-create-home --home "$data" "$service"
+    fi
+    install -d -m 0700 -o "$service" -g "$service" "$data"
+    if [ ! -e "$assets" ] && [ ! -L "$assets" ]; then
+        uploader="$service"
+        if getent passwd radxa >/dev/null; then uploader=radxa; fi
+        install -d -m 2750 -o "$uploader" -g "$service" "$assets"
+    fi
+    if ! getent group gpio >/dev/null; then addgroup --system gpio; fi
+    for group in video render i2c dialout gpio audio; do
+        if getent group "$group" >/dev/null; then adduser "$service" "$group"; fi
+    done
+
+    if [ -S /run/udev/control ]; then
+        udevadm control --reload-rules
+        udevadm trigger --action=change --settle --subsystem-match=input --sysname-match='event*'
+        udevadm trigger --action=change --settle --subsystem-match=gpio --sysname-match='gpiochip*'
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if [ -n "${2:-}" ]; then
+            deb-systemd-invoke try-restart "$service.service" "$service-uart.timer"
+        fi
+    fi
+fi

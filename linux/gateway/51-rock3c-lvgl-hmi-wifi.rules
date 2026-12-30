@@ -1,0 +1,9 @@
+// The panel manages Wi-Fi connections as its own service user.
+polkit.addRule(function (action, subject) {
+    if (subject.user === "rock3c-lvgl-hmi" &&
+        (action.id === "org.freedesktop.NetworkManager.wifi.scan" ||
+         action.id === "org.freedesktop.NetworkManager.network-control" ||
+         action.id === "org.freedesktop.NetworkManager.settings.modify.own")) {
+        return polkit.Result.YES;
+    }
+});

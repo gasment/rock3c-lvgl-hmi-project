@@ -1,0 +1,13 @@
+// System control is confined to the package's fixed services.
+polkit.addRule(function (action, subject) {
+    if (subject.user !== "rock3c-lvgl-hmi" || action.id !== "org.freedesktop.systemd1.manage-units") {
+        return;
+    }
+    var unit = action.lookup("unit");
+    var verb = action.lookup("verb");
+    if ((unit === "rock3c-lvgl-hmi-performance.service" && (verb === "start" || verb === "stop")) ||
+        (verb === "start" && (unit === "rock3c-lvgl-hmi-console.service" || unit === "rock3c-lvgl-hmi-reboot.service" ||
+                              unit === "rock3c-lvgl-hmi-gpio-bias.service"))) {
+        return polkit.Result.YES;
+    }
+});

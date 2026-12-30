@@ -1,0 +1,12 @@
+[Unit]
+Description=Hold the display CPU and GPU at their configured upper frequencies
+BindsTo=rock3c-lvgl-hmi.service
+After=rock3c-lvgl-hmi.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=rock3c-lvgl-hmi-performance
+RuntimeDirectoryMode=0700
+ExecStart=/opt/rock3c-lvgl-hmi/bin/set-display-performance boost /sys %t/rock3c-lvgl-hmi-performance
+ExecStopPost=/opt/rock3c-lvgl-hmi/bin/set-display-performance restore /sys %t/rock3c-lvgl-hmi-performance

@@ -1,0 +1,13 @@
+ACTION!="add|change", GOTO="lvgl_hmi_input_end"
+SUBSYSTEM!="input", GOTO="lvgl_hmi_input_end"
+KERNEL!="event[0-9]*", GOTO="lvgl_hmi_input_end"
+
+ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LVGL_HMI_INPUT}="touchscreen", GOTO="lvgl_hmi_input_access"
+# Only full keyboard and mouse interfaces on USB or Bluetooth input devices.
+ATTRS{id/bustype}=="0003|0005", ENV{ID_INPUT_KEYBOARD}=="1", ENV{LVGL_HMI_INPUT}="keyboard", GOTO="lvgl_hmi_input_access"
+ATTRS{id/bustype}=="0003|0005", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_INPUT_TOUCHPAD}!="1", ENV{LVGL_HMI_INPUT}="mouse", GOTO="lvgl_hmi_input_access"
+GOTO="lvgl_hmi_input_end"
+
+LABEL="lvgl_hmi_input_access"
+RUN+="/usr/bin/setfacl -m u:rock3c-lvgl-hmi:r $devnode"
+LABEL="lvgl_hmi_input_end"

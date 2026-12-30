@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh ROCK 3C LVGL HMI UART activity counters
+
+[Timer]
+OnBootSec=2s
+OnUnitActiveSec=10s
+AccuracySec=1s
+Unit=rock3c-lvgl-hmi-uart.service
+
+[Install]
+WantedBy=timers.target

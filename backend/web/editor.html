@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>布局编辑器 · {{.EditorName}}</title>
+    <link rel="stylesheet" href="/editor/workspace.css" />
+    <link rel="stylesheet" href="/editor/code-editor.css" />
+    <script defer src="/editor/js-yaml-5.5.0.min.js"></script>
+    <script defer src="/editor/touch.js"></script>
+    <script defer src="/editor/visibility.js"></script>
+    <script defer src="/editor/code-editor.js"></script>
+    <script defer src="/editor/movie.js"></script>
+    <script defer src="/editor/carousel.js"></script>
+    <script defer src="/editor/container-tree.js"></script>
+    <script defer src="/editor/layout-editor.js"></script>
+    <script defer src="/editor/buttonmatrix.js"></script>
+    <script defer src="/editor/button.js"></script>
+    <script defer src="/editor/model-viewer.js"></script>
+    <script defer src="/editor/model-widget.js"></script>
+    <script defer src="/editor/line.js"></script>
+    <script defer src="/editor/line-chart-geometry.js"></script>
+    <script defer src="/editor/line-chart.js"></script>
+    <script defer src="/editor/switch.js"></script>
+    <script defer src="/editor/roller.js"></script>
+    <script defer src="/editor/dropdown.js"></script>
+    <script defer src="/editor/slider.js"></script>
+    <script defer src="/editor/keyboard.js"></script>
+    <script defer src="/editor/toast.js"></script>
+    <script defer src="/editor/scrollbar.js"></script>
+    <script defer src="/editor/widget-references.js"></script>
+    <script defer src="/editor/widget-clipboard.js"></script>
+    <script defer src="/editor/workspace.js"></script>
+    <script defer src="/editor/gestures.js"></script>
+  </head>
+  <body>
+    <header data-device-id="{{.DeviceID}}">
+      <a href="/#overview">‹ 概览</a><strong id="editorHeading">布局编辑器<span id="editorDevice" title="{{.DeviceName}}">{{.DeviceName}}</span></strong
+      ><button id="editorTheme" type="button" aria-label="切换编辑器主题">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <g class="auto"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8m-4-3v3"/></g>
+          <path class="dark" d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/>
+          <g class="light"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+        </svg><span>自动</span>
+      </button><small id="rev"></small><i></i> <button id="undo">↶ 撤销</button
+      ><button id="redo">↷ 重做</button><button id="assets">资源管理</button
+      ><button id="css">全局 CSS</button><button id="toastSettings">Toast</button><button id="keySettings">键盘</button><button id="automation">自动化</button><button id="gestures">手势</button
+      ><button
+        id="import" title="从本地 JSON 恢复布局草稿或检查自动化、手势">导入配置</button
+      ><button
+        id="export"
+        title="下载当前布局草稿和已保存的自动化，不含资源原文件"
+      >
+        导出配置</button
+      ><button id="preview" title="从当前编辑位置预览，保留本标签页的导航和会话变量">▷ 预览</button
+      ><button class="primary" id="save">保存并应用</button>
+    </header>
+    <main>
+      <aside>
+        <div class="tree-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="treeSearch" type="search" placeholder="搜索控件 ID 或名称" aria-label="搜索控件 ID 或名称"
+            autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list"
+            aria-expanded="false" aria-controls="treeSearchList" />
+          <div id="treeSearchPanel" hidden>
+            <div id="treeSearchStatus" role="status"></div>
+            <div id="treeSearchList" role="listbox" aria-label="匹配控件"></div>
+          </div>
+        </div>
+        <section>
+          <div id="treeTabs" role="tablist" aria-label="编辑图层">
+            <button id="treeTab" role="tab" aria-controls="tree">容器树</button>
+            <button id="popupTab" role="tab" aria-controls="tree">弹窗层</button>
+          </div><i></i
+          ><select id="widgetType" aria-label="新增控件类型" hidden></select
+          ><button id="add">＋ 新增</button>
+        </section>
+        <nav id="tree" aria-label="容器树"></nav>
+        <section id="tools">
+          <button id="addRoot" title="始终在画布根层新增">＋ 根层</button><button id="up">↑</button
+          ><button id="down">↓</button><button id="copy" title="立即在同级创建完整副本">同级副本</button
+          ><button id="del">删除</button>
+        </section>
+        <section id="treeClipboard" aria-label="控件剪贴板">
+          <button id="copyTree" title="复制选中控件和全部子控件（Ctrl+C）" aria-keyshortcuts="Control+C Meta+C" disabled>复制控件</button>
+          <button id="pasteTree" aria-keyshortcuts="Control+V Meta+V" disabled>粘贴</button>
+          <small id="clipboardHint" role="status">可跨层粘贴</small>
+        </section>
+      </aside>
+      <div
+        class="split"
+        role="separator"
+        aria-label="容器树宽度"
+        aria-orientation="vertical"
+        tabindex="0"
+      ></div>
+      <article>
+        <section>
+          <span id="screenInfo"><span id="screenDevice" title="{{.EditorName}}">{{.EditorName}}</span>　·　1280 × 800</span>
+          <button type="button" id="sceneCapacity" aria-haspopup="dialog" disabled>场景容量</button>
+          <button id="layoutGuides" type="button" aria-pressed="true" title="显示或隐藏排布编号、槽位和间距">布局辅助线</button>
+          <select id="visMode" hidden aria-label="预览显隐">
+            <option value="auto">实时条件</option>
+            <option value="off">模拟全部隐藏</option>
+            <option value="on">模拟全部显示</option></select
+            ><button id="previewReset" hidden title="清空预览会话，从首页重新运行初始化自动化">重置预览</button
+            ><button id="previewTheme" hidden disabled title="仅切换当前网页预览，重置后恢复跟随面板">切换主题</button
+            ><button id="previewDevices" type="button" role="switch" aria-checked="false" hidden disabled title="开启后，控件可实际操作本机和 Home Assistant 设备。自动化仍为模拟。">允许设备操作</button
+            ><i></i><button id="minus">−</button
+          ><button id="zoom" title="适应窗口">自动</button
+          ><button id="plus">＋</button>
+        </section>
+        <div id="view">
+          <div id="frame"><div id="stage"></div><canvas id="layoutOverlay" aria-hidden="true" hidden></canvas></div>
+        </div>
+        <div id="canvasInfo">
+          <div id="layoutHint" hidden></div>
+          <output id="status" role="status">正在读取布局…</output>
+        </div>
+      </article>
+      <div
+        class="split"
+        role="separator"
+        aria-label="属性栏宽度"
+        aria-orientation="vertical"
+        tabindex="0"
+      ></div>
+      <aside>
+        <section>
+          <button id="props" class="active">容器属性</button
+          ><button id="yaml">容器 YAML</button> <i></i
+          ><button id="cloneYaml" title="复制当前容器参数，不含 ID 和子级">
+            复制参数
+          </button>
+        </section>
+        <div id="fields"></div>
+      </aside>
+    </main>
+    <dialog>
+      <h3>全局 CSS</h3>
+      <textarea
+        id="sheet"
+        spellcheck="false"
+        placeholder=":root { --accent: #168476; }"
+      ></textarea>
+      <section>
+        <i></i><button id="cancel">取消</button
+        ><button id="apply" class="primary">应用到草稿</button>
+      </section>
+    </dialog>
+    <dialog id="importDialog" aria-labelledby="importTitle">
+      <h3 id="importTitle">导入配置</h3>
+      <p>请选择可信的编辑器备份。文件可能包含脚本，字体和图片原文件需在设备上另行准备。</p>
+      <input id="importFile" type="file" accept=".json,application/json" aria-label="配置文件">
+      <p id="importSummary"></p>
+      <label><input id="importLayout" type="checkbox">替换当前布局草稿（可撤销，保存并应用后生效）</label>
+      <label><input id="importAutomation" type="checkbox">在自动化编辑器中检查脚本（单独保存并启用后生效）</label>
+      <label><input id="importGestures" type="checkbox">在手势编辑器中检查规则（单独保存并启用后生效）</label>
+      <output id="importError" role="alert"></output>
+      <section><i></i><button id="importCancel">取消</button>
+        <button id="importApply" class="primary" disabled>确认导入</button>
+      </section>
+    </dialog>
+    <dialog id="automationDialog" aria-labelledby="automationTitle">
+      <h3 id="automationTitle">自动化</h3>
+      <p id="automationImportNotice" hidden>正在检查导入的脚本。保存将替换并启用整套自动化，取消仅放弃自动化导入。</p>
+      <p>
+        每页可填写 automations、interval 和 computed 列表。保存后所有标签一起生效，独立于布局草稿。<br>
+        on_value 支持动作列表或 then、action。可嵌套 if、choose、condition、repeat、while、wait_until 和 stop。
+      </p>
+      <textarea
+        id="automationYaml"
+        aria-label="自动化 YAML"
+        spellcheck="false"
+      ></textarea>
+      <output id="automationError" role="alert"></output>
+      <section>
+        <button id="automationExample">新增条件示例页</button>
+        <i></i><button id="automationCancel">取消</button>
+        <button id="automationSave" class="primary">保存并启用</button>
+      </section>
+    </dialog>
+    <dialog id="gesturesDialog" aria-labelledby="gesturesTitle">
+      <h3 id="gesturesTitle">全局手势</h3>
+      <p id="gesturesImportNotice" hidden>正在检查导入的脚本。保存将替换并启用整套全局手势，取消仅放弃全局手势导入。</p>
+      <p>
+        每页可填写 defaults 和 gestures。保存后所有标签一起生效，独立于布局草稿。<br>
+        方向支持 swipe_left、swipe_right、swipe_up、swipe_down。可按 edge、page、popup、within、target、exclude 和 condition 筛选。优先执行 priority 较高的首条匹配规则。<br>
+        规则指定 within 后可加 <code>require_end_inside: true</code>。松手时超出该容器，继续匹配后续规则。默认只检查起点。
+      </p>
+      <textarea
+        id="gesturesYaml"
+        aria-label="全局手势 YAML"
+        spellcheck="false"
+      ></textarea>
+      <output id="gesturesError" role="alert"></output>
+      <section>
+        <button id="gesturesExample">新增手势示例页</button>
+        <i></i><button id="gesturesCancel">取消</button>
+        <button id="gesturesSave" class="primary">保存并启用</button>
+      </section>
+    </dialog>
+    <dialog id="assetDialog">
+      <h3>资源管理</h3>
+      <p>路径相对 /home/rock3c-lvgl-hmi-assets/，控件仅引用 ID。三维模型请填写转换后的 .hmi3d 文件。</p>
+      <form id="assetForm">
+        <input
+          id="assetId"
+          placeholder="资源 ID"
+          required
+          pattern="[a-zA-Z0-9_\-]{1,96}"
+          aria-label="资源 ID"
+        />
+        <input
+          id="assetPath"
+          placeholder="icon/setting_item/network.svg"
+          required
+          aria-label="资源相对路径"
+        />
+        <button>添加</button>
+      </form>
+      <div id="assetList"></div>
+      <label
+        >资源 YAML<textarea spellcheck="false" id="assetYaml"></textarea>
+      </label>
+      <output id="assetError" role="status"></output>
+      <section>
+        <button id="assetCheck">校验并刷新</button><i></i>
+        <button id="assetCancel">取消</button
+        ><button id="assetApply" class="primary">应用到草稿</button>
+      </section>
+    </dialog>
+    <dialog id="toastDialog">
+      <h3>全局 Toast</h3>
+      <p>在控件或自动化中调用 toast 显示提示，toast_close 关闭。停留时间为 0 时持续显示，后续动作照常执行。</p>
+      <textarea id="toastYaml" aria-label="Toast YAML" spellcheck="false"></textarea>
+      <output id="toastError" role="status"></output>
+      <section><button id="toastCancel">取消</button><i></i><button id="toastApply" class="primary">应用到草稿</button></section>
+    </dialog>
+    <dialog id="keyDialog">
+      <h3>全局软键盘</h3>
+      <textarea id="keyYaml" aria-label="键盘 YAML" spellcheck="false"></textarea>
+      <details><summary>数字密码管理</summary>
+        <p>此处仅管理加密数字密码键盘。PIN 独立保存，立即生效。仅在可信连接下设置。删除或重设需要管理员密码。</p>
+        <form id="pinForm" autocomplete="off">
+          <label>密码 ID<input required id="pinID" value="admin" pattern="[a-zA-Z0-9_\-]{1,48}"></label>
+          <label>新 PIN<input type="password" id="pinNew" inputmode="numeric" pattern="[0-9]{4,12}" placeholder="4–12 位数字" autocomplete="new-password"></label>
+          <label>管理员密码<input type="password" required id="pinAdmin" autocomplete="current-password"></label>
+          <button>设置 PIN</button><button value="remove">删除</button>
+        </form>
+      </details>
+      <output id="keyError" role="status"></output>
+      <section><button id="keyCancel">取消</button><i></i><button id="keyApply" class="primary">应用到草稿</button></section>
+    </dialog>
+    <dialog id="capacityDialog" aria-labelledby="capacityTitle">
+      <form method="dialog"><button>关闭</button></form>
+      <h3 id="capacityTitle">场景容量</h3>
+      <div id="capacityMeters"></div>
+      <p>按当前草稿编译结果统计，包含隐藏控件和弹窗。动态矩阵按预留行数计算，达到 80% 时提醒。</p>
+      <div class="tabtools">
+        <strong>控件路由占用</strong>
+        <input type="search" id="capacitySearch" aria-label="搜索控件名称或 ID" placeholder="搜索名称或 ID">
+        <select id="capacitySort" aria-label="排序依据"><option value="dynamic">动态优先</option><option value="static">静态优先</option></select>
+      </div>
+      <div id="capacityRank"></div>
+    </dialog>
+  </body>
+</html>

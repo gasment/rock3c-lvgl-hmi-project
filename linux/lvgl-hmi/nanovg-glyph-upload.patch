@@ -1,0 +1,92 @@
+--- a/src/draw/nanovg/lv_draw_nanovg_label.c
++++ b/src/draw/nanovg/lv_draw_nanovg_label.c
+@@ -49,11 +49,27 @@
+ typedef struct {
+     uint8_t pixels[GLYPH_SIZE * GLYPH_SIZE];
+     int texture;
++    int dirty_y, dirty_end;
+     uint16_t slots[GLYPH_COUNT], available;
+     NVGvertex vertices[6 * RUN_LIMIT];
+     int count;
+     NVGcolor color;
+ } glyph_atlas_t;
++
++/* The GLES2 backend uploads full rows even for a single tile. Keep changes
++ * in the CPU mirror until the batch is about to sample the atlas. Pending
++ * cache pins prevent slot reuse before lv_nanovg_end_frame releases them. */
++void hmi_upload_glyph_rows(lv_draw_nanovg_unit_t * u)
++{
++    glyph_atlas_t * a = u->glyph_atlas;
++    if(!a || !a->dirty_end) return;
++    NVGparams * params = nvgInternalParams(u->vg);
++    if(params->renderUpdateTexture(params->userPtr, a->texture, 0, a->dirty_y,
++                                   GLYPH_SIZE, a->dirty_end - a->dirty_y, a->pixels)) {
++        a->dirty_end = 0;
++    }
++    else LV_LOG_ERROR("Failed to update NanoVG glyph atlas");
++}
+ 
+ static void flush_letters(lv_draw_nanovg_unit_t * u)
+ {
+@@ -92,11 +108,8 @@
+         lv_memzero(dst, GLYPH_TILE);
+         if(row && row<=h) lv_memcpy(dst+1, lv_draw_buf_goto_xy(bitmap,0,row-1), w);
+     }
+-    NVGparams * params = nvgInternalParams(u->vg);
+-    if(!params->renderUpdateTexture(params->userPtr,a->texture,x,y,GLYPH_TILE,GLYPH_TILE,a->pixels)) {
+-        a->slots[a->available++] = slot;
+-        return -1;
+-    }
++    if(!a->dirty_end || y < a->dirty_y) a->dirty_y = y;
++    if(y + GLYPH_TILE > a->dirty_end) a->dirty_end = y + GLYPH_TILE;
+     return slot;
+ }
+ 
+@@ -328,12 +341,17 @@
+ 
+     lv_cache_entry_t * cache_node_entry = lv_cache_acquire(u->letter_cache, &search_key, NULL);
+     if(cache_node_entry == NULL) {
+-        /* check if the cache is full */
+-        size_t free_size = lv_cache_get_free_size(u->letter_cache, NULL);
+-        if(free_size == 0) {
++        /* LRU victims must have zero references. A full cache still has
++         * reusable entries unless the whole working set is pinned. */
++        if(lv_cache_get_free_size(u->letter_cache, NULL) == 0 &&
++           !lv_cache_evict_one(u->letter_cache, NULL)) {
+             LV_LOG_INFO("letter cache is full, release all pending cache entries");
+             flush_letters(u);
++            /* End only this batch. nvgEndFrame keeps the transform and
++             * scissor, but LVGL cleanup resets the open-task flag. */
++            bool drawing = u->is_started;
+             lv_nanovg_end_frame(u);
++            u->is_started = drawing;
+         }
+ 
+         cache_node_entry = lv_cache_acquire_or_create(u->letter_cache, &search_key, NULL);
+@@ -379,6 +397,7 @@
+ {
+     LV_PROFILER_DRAW_BEGIN;
+     LV_UNUSED(user_data);
++    item->slot = -1;
+     lv_font_glyph_dsc_t * g_dsc = &item->g_dsc;
+ 
+     const uint32_t w = g_dsc->box_w;
+--- a/src/draw/nanovg/lv_nanovg_utils.c
++++ b/src/draw/nanovg/lv_nanovg_utils.c
+@@ -237,6 +237,8 @@
+     LV_PROFILER_DRAW_END;
+ }
+ 
++void hmi_upload_glyph_rows(lv_draw_nanovg_unit_t * u);
++
+ void lv_nanovg_end_frame(struct _lv_draw_nanovg_unit_t * u)
+ {
+     LV_ASSERT_NULL(u);
+@@ -248,6 +250,7 @@
+     }
+ 
+     LV_PROFILER_DRAW_BEGIN_TAG("nvgEndFrame");
++    hmi_upload_glyph_rows(u);
+     nvgEndFrame(u->vg);
+     hmi_corner_flush(u->vg, false);
+     LV_PROFILER_DRAW_END_TAG("nvgEndFrame");

@@ -1,0 +1,10 @@
+* text=auto eol=lf
+/README.md -text
+/LICENSE -text
+*.wav binary
+*.patch -text
+/backend/web/login.js -text
+/linux/lvgl-hmi/handoff.[ch] -text
+/linux/lvgl-hmi/binding_router.[ch] -text
+/tools/device_assistant/*.json -text
+LICENSE-BGE.txt -text

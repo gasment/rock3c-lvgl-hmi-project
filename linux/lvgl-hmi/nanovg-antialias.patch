@@ -1,0 +1,24 @@
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -18,6 +18,9 @@
+ #include "lv_nanovg_image_cache.h"
+ #include "lv_nanovg_fbo_cache.h"
+ 
++#include <stdlib.h>
++#include <string.h>
++
+ #if LV_USE_OPENGLES && LV_USE_EGL
+     #include "../../drivers/opengles/lv_opengles_private.h"
+ #else
+@@ -113,7 +116,10 @@
+     unit->base_unit.event_cb = draw_event_cb;
+     unit->base_unit.name = "NANOVG";
+ 
+-    unit->vg = NVG_CTX_CREATE(0);
++    int nvg_flags = 0;
++    const char * nvg_aa = getenv("LVGL_TEST_NVG_ANTIALIAS");
++    if(nvg_aa && strcmp(nvg_aa, "1") == 0) nvg_flags |= NVG_ANTIALIAS;
++    unit->vg = NVG_CTX_CREATE(nvg_flags);
+     LV_ASSERT_MSG(unit->vg != NULL, "NanoVG init failed");
+ 
+     lv_nanovg_utils_init(unit);

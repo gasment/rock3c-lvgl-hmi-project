@@ -1,0 +1,6 @@
+[Unit]
+Description=Hand the local display to tty1 until system reboot
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rock3c-lvgl-hmi/bin/enter-temporary-console

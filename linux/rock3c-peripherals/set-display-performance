@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+
+sys=$2
+baseline=$3/baseline
+
+restore() {
+    [ -r "$baseline" ] || return 0
+    failed=0
+    while IFS=' ' read -r path value; do
+        [ -e "$path" ] || continue
+        if ! printf '%s\n' "$value" >"$path"; then failed=1; fi
+    done <"$baseline"
+    return "$failed"
+}
+
+number() {
+    case $1 in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+}
+
+raise_floor() {
+    path=$1
+    limit=$2
+    if [ ! -r "$path" ]; then return 0; fi
+    IFS= read -r previous <"$path"
+    number "$previous" && number "$limit" && [ "$limit" -gt 0 ] || return 0
+    # Save the driver setting before the write so a partial start can be unwound.
+    printf '%s %s\n' "$path" "$previous" >>"$baseline"
+    printf '%s\n' "$limit" >"$path"
+}
+
+case $1 in
+    restore) restore ;;
+    boost)
+        : >"$baseline"
+        for policy in "$sys"/devices/system/cpu/cpufreq/policy*; do
+            [ -r "$policy/scaling_max_freq" ] || continue
+            IFS= read -r limit <"$policy/scaling_max_freq"
+            raise_floor "$policy/scaling_min_freq" "$limit"
+        done
+        for gpu in "$sys"/class/devfreq/*.gpu "$sys"/class/devfreq/gpu; do
+            [ -r "$gpu/max_freq" ] || continue
+            IFS= read -r limit <"$gpu/max_freq"
+            if [ "$limit" = 0 ] && [ -r "$gpu/available_frequencies" ]; then
+                for frequency in $(cat "$gpu/available_frequencies"); do
+                    if number "$frequency" && [ "$frequency" -gt "$limit" ]; then limit=$frequency; fi
+                done
+            fi
+            raise_floor "$gpu/min_freq" "$limit"
+        done
+        if [ ! -s "$baseline" ]; then
+            printf '%s\n' '未检测到可调频的 CPU 或 GPU' >&2
+            exit 1
+        fi
+        ;;
+    *) exit 2 ;;
+esac

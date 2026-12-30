@@ -1,0 +1,63 @@
+--- a/src/core/lv_obj_pos.c
++++ b/src/core/lv_obj_pos.c
+@@ -1379,5 +1379,16 @@
+ }
+ 
+-static int32_t calc_content_width(lv_obj_t * obj)
++/* HMI: CSS transforms affect painting, not the parent's intrinsic size.
++ * Undo the same translation applied by absolute, flex and grid positioning. */
++static int32_t layout_translation(const lv_obj_t * child, bool horizontal)
++{
++    int32_t v = horizontal ? lv_obj_get_style_translate_x_internal(child, LV_PART_MAIN)
++                           : lv_obj_get_style_translate_y_internal(child, LV_PART_MAIN);
++    if(!LV_COORD_IS_PCT(v)) return v;
++    int32_t size = horizontal ? lv_obj_get_width(child) : lv_obj_get_height(child);
++    return size * LV_COORD_GET_PCT(v) / 100;
++}
++
++static int32_t calc_content_width(lv_obj_t * obj)
+ {
+     int32_t scroll_x_tmp = lv_obj_get_scroll_x(obj);
+@@ -1414,5 +1425,5 @@
+                         case LV_ALIGN_RIGHT_MID:
+                             /*Normal right aligns. Other are ignored due to possible circular dependencies*/
+-                            child_res_tmp = obj->coords.x2 - child->coords.x1 + 1;
++                            child_res_tmp = obj->coords.x2 - child->coords.x1 + 1 + layout_translation(child, true);
+                             break;
+                         default:
+@@ -1427,5 +1438,5 @@
+                 }
+                 else {
+-                    child_res_tmp = obj->coords.x2 - child->coords.x1 + 1;
++                    child_res_tmp = obj->coords.x2 - child->coords.x1 + 1 + layout_translation(child, true);
+                 }
+                 child_res = LV_MAX(child_res, child_res_tmp + lv_obj_get_style_margin_left_internal(child, LV_PART_MAIN));
+@@ -1453,5 +1464,5 @@
+                         case LV_ALIGN_LEFT_MID:
+                             /*Normal left aligns.*/
+-                            child_res_tmp = child->coords.x2 - obj->coords.x1 + 1;
++                            child_res_tmp = child->coords.x2 - obj->coords.x1 + 1 - layout_translation(child, true);
+                             break;
+                         default:
+@@ -1466,5 +1477,5 @@
+                 }
+                 else {
+-                    child_res_tmp = child->coords.x2 - obj->coords.x1 + 1;
++                    child_res_tmp = child->coords.x2 - obj->coords.x1 + 1 - layout_translation(child, true);
+                 }
+ 
+@@ -1521,5 +1532,5 @@
+                     case LV_ALIGN_TOP_LEFT:
+                         /*Normal top aligns. */
+-                        child_res_tmp = child->coords.y2 - obj->coords.y1 + 1;
++                        child_res_tmp = child->coords.y2 - obj->coords.y1 + 1 - layout_translation(child, false);
+                         break;
+                     default:
+@@ -1534,6 +1545,6 @@
+             }
+             else {
+-                child_res_tmp = child->coords.y2 - obj->coords.y1 + 1;
++                child_res_tmp = child->coords.y2 - obj->coords.y1 + 1 - layout_translation(child, false);
+             }
+ 
+             child_res = LV_MAX(child_res, child_res_tmp + lv_obj_get_style_margin_bottom_internal(child, LV_PART_MAIN));

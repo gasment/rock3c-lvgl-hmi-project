@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    remove|purge)
+        if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi
+        ;;
+esac
+if [ "$1" = purge ]; then
+    deb-systemd-helper purge rock3c-lvgl-hmi.service rock3c-lvgl-hmi-uart.timer
+fi

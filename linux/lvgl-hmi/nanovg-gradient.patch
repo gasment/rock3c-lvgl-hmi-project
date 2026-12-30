@@ -1,0 +1,41 @@
+--- a/src/draw/nanovg/lv_draw_nanovg_fill.c
++++ b/src/draw/nanovg/lv_draw_nanovg_fill.c
+@@ -8,6 +8,7 @@
+  *********************/
+ 
+ #include "corners.h"
++#include "gradient.h"
+ #include "lv_draw_nanovg_private.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -69,6 +70,10 @@
+     }
+ 
+     if(dsc->grad.dir != LV_GRAD_DIR_NONE) {
++        if(hmi_gradient_paint(u->vg, dsc, coords)) {
++            LV_PROFILER_DRAW_END;
++            return;
++        }
+ #if LV_USE_VECTOR_GRAPHIC
+         lv_nanovg_draw_grad_helper(u->vg, coords, &dsc->grad, NVG_CCW, NVG_SOURCE_OVER);
+ #else
+--- a/src/libs/nanovg/nanovg_gl.h
++++ b/src/libs/nanovg/nanovg_gl.h
+@@ -559,7 +559,7 @@
+ 
+     static const char * fillVertShader =
+         "#ifdef GL_ES\n"
+-        "#if defined(NANOVG_GL3)\n"
++        "#if defined(NANOVG_GL3) || (SHADER_TYPE == 0 && defined(GL_FRAGMENT_PRECISION_HIGH))\n"
+         " precision highp float;\n"
+         "#else\n"
+         " precision mediump float;\n"
+@@ -657,7 +657,7 @@
+ 
+     static const char * fillFragShader =
+         "#ifdef GL_ES\n"
+-        "#if defined(NANOVG_GL3)\n"
++        "#if defined(NANOVG_GL3) || (SHADER_TYPE == 0 && defined(GL_FRAGMENT_PRECISION_HIGH))\n"
+         " precision highp float;\n"
+         "#else\n"
+         " precision mediump float;\n"

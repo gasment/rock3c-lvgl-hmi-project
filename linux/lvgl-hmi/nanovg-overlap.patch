@@ -1,0 +1,270 @@
+--- a/src/draw/nanovg/lv_draw_nanovg_label.c
++++ b/src/draw/nanovg/lv_draw_nanovg_label.c
+@@ -42,7 +42,7 @@
+ /* The LVGL letter cache owns slots. Pending entries keep a slot pinned
+  * until the corresponding NanoVG commands have been submitted. */
+ #define GLYPH_TILE 32
+-#define GLYPH_SIDE 16
++#define GLYPH_SIDE 32
+ #define GLYPH_COUNT (GLYPH_SIDE * GLYPH_SIDE)
+ #define GLYPH_SIZE (GLYPH_TILE * GLYPH_SIDE)
+ #define RUN_LIMIT 64
+@@ -61,7 +61,10 @@
+     if(!a || !a->count) return;
+     NVGpaint paint = nvgImagePattern(u->vg, 0, 0, GLYPH_SIZE, GLYPH_SIZE, 0, a->texture, 1.0f);
+     paint.innerColor = paint.outerColor = a->color;
++    nvgSave(u->vg);
++    nvgResetScissor(u->vg);
+     nvgGlyphTriangles(u->vg, &paint, a->vertices, a->count);
++    nvgRestore(u->vg);
+     a->count = 0;
+ }
+ 
+@@ -97,7 +100,7 @@
+     return slot;
+ }
+ 
+-static bool queue_letter(lv_draw_nanovg_unit_t * u, const lv_draw_glyph_dsc_t * dsc, int slot)
++static bool queue_letter(lv_draw_nanovg_unit_t * u, const lv_draw_glyph_dsc_t * dsc, int slot, const lv_area_t * clip)
+ {
+     if(slot < 0 || dsc->rotation) return false;
+     float m[6];
+@@ -110,14 +113,16 @@
+     NVGcolor color = nvgRGBA(dsc->color.red,dsc->color.green,dsc->color.blue,dsc->opa);
+     if(a->count == RUN_LIMIT*6 || lv_memcmp(&a->color,&color,sizeof(color))) flush_letters(u);
+     a->color = color;
++    /* This path already requires an integral isometry. Crop bitmap quads
++     * and UVs together so adjacent text runs can share the same clip. */
+     const lv_area_t * r = dsc->letter_coords;
+     float x = slot % GLYPH_SIDE * GLYPH_TILE + 1, y = slot / GLYPH_SIDE * GLYPH_TILE + 1;
+     const int order[6] = {0,2,3,0,3,1};
+     bool mirror = m[0]*m[3] < m[1]*m[2];
+     for(int i=0;i<6;i++) {
+         int corner = order[mirror ? 5-i : i];
+-        float dx = (corner & 1) ? lv_area_get_width(r) : 0;
+-        float dy = (corner & 2) ? lv_area_get_height(r) : 0;
++        float dx = (corner & 1 ? clip->x2 + 1 : clip->x1) - r->x1;
++        float dy = (corner & 2 ? clip->y2 + 1 : clip->y1) - r->y1;
+         NVGvertex * v = a->vertices + a->count++;
+         nvgTransformPoint(&v->x,&v->y,m,r->x1+dx,r->y1+dy);
+         v->u = (x+dx)/GLYPH_SIZE;
+@@ -281,7 +286,7 @@
+         float w = lv_area_get_width(dsc->letter_coords);
+         float h = lv_area_get_height(dsc->letter_coords);
+ 
+-        if(queue_letter(u,dsc,slot)) { LV_PROFILER_DRAW_END; return; }
++        if(queue_letter(u,dsc,slot,&clip_area)) { LV_PROFILER_DRAW_END; return; }
+         flush_letters(u);
+         NVGpaint paint;
+         if(slot>=0) {
+@@ -348,6 +353,19 @@
+     LV_PROFILER_DRAW_END;
+     *slot = letter_item->slot;
+     return letter_item->image_handle;
++}
++
++/* Use the ordinary atlas and eviction path. Do not retain temporary pins. */
++void hmi_prefetch_glyph(lv_draw_nanovg_unit_t * u, const lv_font_t * font, uint32_t letter)
++{
++    lv_font_glyph_dsc_t g;
++    int slot;
++    if(lv_font_get_glyph_dsc(font, &g, letter, 0) && g.box_w && g.box_h &&
++       g.box_w <= 64 && g.box_h <= 64 && g.format >= LV_FONT_GLYPH_FORMAT_A1 &&
++       g.format <= LV_FONT_GLYPH_FORMAT_A8) {
++        letter_get_image_handle(u, &g, &slot);
++    }
++    lv_font_glyph_release_draw_data(&g);
+ }
+ 
+ static void letter_cache_release_cb(void * entry, void * user_data)
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -335,6 +335,25 @@
+     return entry != NULL;
+ }
+ 
++/* Prime at most one pair of large offscreen targets while no display
++ * frame is queued. Keep both pinned until the second acquisition. */
++void hmi_prefetch_layers(int w, int h, bool pair)
++{
++    if(!g_unit || g_unit->is_started || w < 128 || h < 128 || w > 1280 || h > 1280) return;
++    lv_layer_t root = {0}, a = {.parent=&root}, b = {.parent=&root};
++    lv_area_set(&a.buf_area,0,0,w-1,h-1);
++    b.buf_area = a.buf_area;
++    if(!acquire_layer_target(g_unit, &a)) return;
++    if(pair && acquire_layer_target(g_unit, &b))
++        lv_nanovg_fbo_cache_release(g_unit, b.user_data);
++    lv_nanovg_fbo_cache_release(g_unit, a.user_data);
++}
++
++lv_draw_nanovg_unit_t * hmi_prefetch_unit(void)
++{
++    return g_unit && !g_unit->is_started ? g_unit : NULL;
++}
++
+ static bool ensure_layer_target(lv_draw_nanovg_unit_t * u, lv_layer_t * layer)
+ {
+     return !layer->parent || layer->user_data || acquire_layer_target(u, layer);
+--- a/src/libs/nanovg/nanovg_gl.h
++++ b/src/libs/nanovg/nanovg_gl.h
+@@ -130,10 +130,12 @@
+     NSVG_SHADER_SIMPLE,
+     NSVG_SHADER_IMG,
+     NSVG_SHADER_ROUND,
+-    NSVG_SHADER_ALPHA
++    NSVG_SHADER_ALPHA,
++    NSVG_SHADER_SOLID,
++    NSVG_SHADER_PREMUL
+ };
+ 
+-#define GLNVG_SHADER_COUNT 6
++#define GLNVG_SHADER_COUNT 8
+ 
+ #if NANOVG_GL_USE_UNIFORMBUFFER
+ enum GLNVGuniformBindings {
+@@ -250,7 +252,7 @@
+     int ntextures;
+     int ctextures;
+     int textureId;
+-    GLuint vertBuf[2];
++    GLuint vertBuf[16];
+     int vertBufIndex;
+ #if defined NANOVG_GL3
+     GLuint vertArr;
+@@ -567,7 +569,7 @@
+         "	uniform vec2 viewSize;\n"
+         "	in vec2 vertex;\n"
+         "	in vec2 tcoord;\n"
+-        "#if SHADER_TYPE >= 4\n"
++        "#if SHADER_TYPE == 4 || SHADER_TYPE == 5\n"
+         "in vec4 tint;\n"
+         "out vec4 v_tint;\n"
+         "#if SHADER_TYPE == 4\n"
+@@ -583,7 +585,7 @@
+         "	uniform vec2 viewSize;\n"
+         "	attribute highp vec2 vertex;\n"
+         "	attribute vec2 tcoord;\n"
+-        "#if SHADER_TYPE >= 4\n"
++        "#if SHADER_TYPE == 4 || SHADER_TYPE == 5\n"
+         "attribute vec4 tint;\n"
+         "varying vec4 v_tint;\n"
+         "#if SHADER_TYPE == 4\n"
+@@ -594,7 +596,7 @@
+         "	varying vec2 ftcoord;\n"
+         "	varying vec2 fpos;\n"
+         "	varying vec2 v_scissorPos;\n"
+-        "#if SHADER_TYPE == 1 && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
++        "#if (SHADER_TYPE == 1 || SHADER_TYPE == 7) && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+         "varying highp vec2 v_paintPos;\n"
+         "#else\n"
+         "varying vec2 v_paintPos;\n"
+@@ -630,7 +632,7 @@
+         "#endif\n"
+         "void main(void) {\n"
+         "	ftcoord = tcoord;\n"
+-        "#if SHADER_TYPE >= 4\n"
++        "#if SHADER_TYPE == 4 || SHADER_TYPE == 5\n"
+         "    v_tint = tint;\n"
+         "#if SHADER_TYPE == 4\n"
+         "    v_geometry = geometryParams;\n"
+@@ -641,8 +643,15 @@
+         "	#if SHADER_TYPE != 2\n" // Not SIMPLE
+         "		v_scissorPos = (scissorMat * vec3(vertex, 1.0)).xy;\n"
+         "	#endif\n"
+-        "	#if SHADER_TYPE == 0 || SHADER_TYPE == 1\n" // FILLGRAD or FILLIMG
++        "	#if SHADER_TYPE == 0 || SHADER_TYPE == 1 || SHADER_TYPE == 7\n" // FILLGRAD or FILLIMG
+         "		v_paintPos = (paintMat * vec3(vertex, 1.0)).xy;\n"
++        "#if SHADER_TYPE == 7\n"
++        "#ifdef USE_UNIFORMBUFFER\n"
++        "        v_paintPos /= extent;\n"
++        "#else\n"
++        "        v_paintPos /= frag[9].xy;\n"
++        "#endif\n"
++        "#endif\n"
+         "	#endif\n"
+         "}\n";
+ 
+@@ -687,7 +696,7 @@
+         "	varying vec2 ftcoord;\n"
+         "	varying vec2 fpos;\n"
+         "	varying vec2 v_scissorPos;\n"
+-        "#if SHADER_TYPE == 1 && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
++        "#if (SHADER_TYPE == 1 || SHADER_TYPE == 7) && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+         "varying highp vec2 v_paintPos;\n"
+         "#else\n"
+         "varying vec2 v_paintPos;\n"
+@@ -717,7 +726,7 @@
+         "}\n"
+         "\n"
+         "// Scissoring\n"
+-        "#if SHADER_TYPE >= 4\n"
++        "#if SHADER_TYPE == 4 || SHADER_TYPE == 5\n"
+         "#ifdef NANOVG_GL3\n"
+         "in vec4 v_tint;\n"
+         "#if SHADER_TYPE == 4\n"
+@@ -753,7 +762,16 @@
+         "#else\n"
+         "	float strokeAlpha = 1.0;\n"
+         "#endif\n"
+-        "	#if SHADER_TYPE == 0\n"           // Gradient
++        "#if SHADER_TYPE == 6\n"
++        "    result = innerCol * (strokeAlpha * scissor);\n"
++        "#elif SHADER_TYPE == 7\n"
++        "#ifdef NANOVG_GL3\n"
++        "    vec4 color = texture(tex, v_paintPos);\n"
++        "#else\n"
++        "    vec4 color = texture2D(tex, v_paintPos);\n"
++        "#endif\n"
++        "    result = (color * innerCol) * (strokeAlpha * scissor);\n"
++        "#elif SHADER_TYPE == 0\n"           // Gradient
+         "		// Calculate gradient color using box gradient\n"
+         "		vec2 pt = v_paintPos;\n"
+         "		float d = clamp((sdroundrect(pt, extent, radius) + feather*0.5) / feather, 0.0, 1.0);\n"
+@@ -840,7 +858,7 @@
+ #if defined NANOVG_GL3
+     glGenVertexArrays(1, &gl->vertArr);
+ #endif
+-    glGenBuffers(2, gl->vertBuf);
++    glGenBuffers((sizeof(gl->vertBuf)/sizeof(gl->vertBuf[0])), gl->vertBuf);
+ 
+ #if NANOVG_GL_USE_UNIFORMBUFFER
+     // Create UBOs
+@@ -1472,7 +1490,7 @@
+         glBindVertexArray(gl->vertArr);
+         LV_PROFILER_DRAW_END_TAG("glBindVertexArray");
+ #endif
+-        gl->vertBufIndex = (gl->vertBufIndex + 1) % 2;
++        gl->vertBufIndex = (gl->vertBufIndex + 1) % (sizeof(gl->vertBuf)/sizeof(gl->vertBuf[0]));
+         LV_PROFILER_DRAW_BEGIN_TAG("glBindBuffer");
+         glBindBuffer(GL_ARRAY_BUFFER, gl->vertBuf[gl->vertBufIndex]);
+         LV_PROFILER_DRAW_END_TAG("glBindBuffer");
+@@ -1691,10 +1709,16 @@
+         glnvg__convertPaint(gl, nvg__fragUniformPtr(gl, call->uniformOffset), paint, scissor, fringe, fringe, -1.0f);
+     }
+ 
+-    if(paint->image != 0)
+-        call->shaderType = NSVG_SHADER_FILLIMG;
+-    else
+-        call->shaderType = NSVG_SHADER_FILLGRAD;
++    /* Select once per draw, without changing geometry, blending or clip coverage. */
++    frag = nvg__fragUniformPtr(gl, call->uniformOffset + (call->type == GLNVG_FILL ? gl->fragSize : 0));
++    if(paint->image != 0) {
++        call->shaderType = frag->s.texType == 0 && paint->recolor.ch.a == 0.0f ?
++                           NSVG_SHADER_PREMUL : NSVG_SHADER_FILLIMG;
++    }
++    else {
++        call->shaderType = !lv_memcmp(&paint->innerColor, &paint->outerColor, sizeof(NVGcolor)) ?
++                           NSVG_SHADER_SOLID : NSVG_SHADER_FILLGRAD;
++    }
+ 
+     return;
+ 
+@@ -1893,7 +1917,7 @@
+         glDeleteVertexArrays(1, &gl->vertArr);
+ #endif
+     if(gl->vertBuf[0] != 0)
+-        glDeleteBuffers(2, gl->vertBuf);
++        glDeleteBuffers((sizeof(gl->vertBuf)/sizeof(gl->vertBuf[0])), gl->vertBuf);
+ 
+     for(i = 0; i < gl->ntextures; i++) {
+         if(gl->textures[i].tex != 0 && (gl->textures[i].flags & NVG_IMAGE_NODELETE) == 0)

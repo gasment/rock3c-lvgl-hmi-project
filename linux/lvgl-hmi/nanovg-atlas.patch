@@ -1,0 +1,281 @@
+--- a/src/libs/nanovg/nanovg.h
++++ b/src/libs/nanovg/nanovg.h
+@@ -651,6 +651,7 @@
+     float x, y, u, v;
+ };
+ typedef struct NVGvertex NVGvertex;
++void nvgGlyphTriangles(NVGcontext * ctx, NVGpaint * paint, const NVGvertex * vertices, int count);
+ 
+ struct NVGpath {
+     int first;
+--- a/src/libs/nanovg/nanovg.c
++++ b/src/libs/nanovg/nanovg.c
+@@ -2317,6 +2317,16 @@
+     }
+ }
+ 
++void nvgGlyphTriangles(NVGcontext * ctx, NVGpaint * paint, const NVGvertex * vertices, int count)
++{
++    NVGstate * s = nvg__getState(ctx);
++    paint->innerColor.ch.a *= s->alpha;
++    paint->outerColor.ch.a *= s->alpha;
++    ctx->params.renderTriangles(ctx->params.userPtr, paint, s->compositeOperation, &s->scissor,
++                                vertices, count, ctx->fringeWidth);
++    ctx->drawCallCount++;
++}
++
+ void nvgFill(NVGcontext * ctx)
+ {
+     NVGstate * state = nvg__getState(ctx);
+--- a/src/draw/nanovg/lv_draw_nanovg_private.h
++++ b/src/draw/nanovg/lv_draw_nanovg_private.h
+@@ -71,6 +71,7 @@
+     const void * image_drop_src;
+ 
+     lv_cache_t * letter_cache;
++    void * glyph_atlas;
+     struct _lv_pending_t * letter_pending;
+ 
+     lv_cache_t * fbo_cache;
+--- a/src/draw/nanovg/lv_draw_nanovg_label.c
++++ b/src/draw/nanovg/lv_draw_nanovg_label.c
+@@ -36,8 +36,96 @@
+ 
+     /* value */
+     int image_handle;
++    int slot;
+ } letter_item_t;
+ 
++/* The LVGL letter cache owns slots. Pending entries keep a slot pinned
++ * until the corresponding NanoVG commands have been submitted. */
++#define GLYPH_TILE 32
++#define GLYPH_SIDE 16
++#define GLYPH_COUNT (GLYPH_SIDE * GLYPH_SIDE)
++#define GLYPH_SIZE (GLYPH_TILE * GLYPH_SIDE)
++#define RUN_LIMIT 64
++typedef struct {
++    uint8_t pixels[GLYPH_SIZE * GLYPH_SIZE];
++    int texture;
++    uint16_t slots[GLYPH_COUNT], available;
++    NVGvertex vertices[6 * RUN_LIMIT];
++    int count;
++    NVGcolor color;
++} glyph_atlas_t;
++
++static void flush_letters(lv_draw_nanovg_unit_t * u)
++{
++    glyph_atlas_t * a = u->glyph_atlas;
++    if(!a || !a->count) return;
++    NVGpaint paint = nvgImagePattern(u->vg, 0, 0, GLYPH_SIZE, GLYPH_SIZE, 0, a->texture, 1.0f);
++    paint.innerColor = paint.outerColor = a->color;
++    nvgGlyphTriangles(u->vg, &paint, a->vertices, a->count);
++    a->count = 0;
++}
++
++static int pack_letter(lv_draw_nanovg_unit_t * u, const lv_draw_buf_t * bitmap, unsigned w, unsigned h)
++{
++    if(!w || !h || w > GLYPH_TILE-2 || h > GLYPH_TILE-2) return -1;
++    glyph_atlas_t * a = u->glyph_atlas;
++    if(!a) {
++        a = lv_malloc_zeroed(sizeof(*a));
++        if(!a) return -1;
++        a->texture = nvgCreateImage(u->vg, GLYPH_SIZE, GLYPH_SIZE, 0, NVG_TEXTURE_ALPHA, a->pixels);
++        if(a->texture <= 0) {
++            lv_free(a);
++            return -1;
++        }
++        for(int i=0; i<GLYPH_COUNT; i++) a->slots[i] = GLYPH_COUNT-1-i;
++        a->available = GLYPH_COUNT;
++        u->glyph_atlas = a;
++    }
++    if(!a->available) return -1;
++    int slot = a->slots[--a->available];
++    int x = slot % GLYPH_SIDE * GLYPH_TILE, y = slot / GLYPH_SIDE * GLYPH_TILE;
++    for(unsigned row=0; row<GLYPH_TILE; row++) {
++        uint8_t * dst = a->pixels + (y+row)*GLYPH_SIZE+x;
++        lv_memzero(dst, GLYPH_TILE);
++        if(row && row<=h) lv_memcpy(dst+1, lv_draw_buf_goto_xy(bitmap,0,row-1), w);
++    }
++    NVGparams * params = nvgInternalParams(u->vg);
++    if(!params->renderUpdateTexture(params->userPtr,a->texture,x,y,GLYPH_TILE,GLYPH_TILE,a->pixels)) {
++        a->slots[a->available++] = slot;
++        return -1;
++    }
++    return slot;
++}
++
++static bool queue_letter(lv_draw_nanovg_unit_t * u, const lv_draw_glyph_dsc_t * dsc, int slot)
++{
++    if(slot < 0 || dsc->rotation) return false;
++    float m[6];
++    nvgCurrentTransform(u->vg, m);
++    if(!((m[0]==0 && m[3]==0 && m[1]*m[1]==1 && m[2]*m[2]==1) ||
++         (m[1]==0 && m[2]==0 && m[0]*m[0]==1 && m[3]*m[3]==1)) ||
++       m[4]!=(int)m[4] || m[5]!=(int)m[5]) return false;
++
++    glyph_atlas_t * a = u->glyph_atlas;
++    NVGcolor color = nvgRGBA(dsc->color.red,dsc->color.green,dsc->color.blue,dsc->opa);
++    if(a->count == RUN_LIMIT*6 || lv_memcmp(&a->color,&color,sizeof(color))) flush_letters(u);
++    a->color = color;
++    const lv_area_t * r = dsc->letter_coords;
++    float x = slot % GLYPH_SIDE * GLYPH_TILE + 1, y = slot / GLYPH_SIDE * GLYPH_TILE + 1;
++    const int order[6] = {0,2,3,0,3,1};
++    bool mirror = m[0]*m[3] < m[1]*m[2];
++    for(int i=0;i<6;i++) {
++        int corner = order[mirror ? 5-i : i];
++        float dx = (corner & 1) ? lv_area_get_width(r) : 0;
++        float dy = (corner & 2) ? lv_area_get_height(r) : 0;
++        NVGvertex * v = a->vertices + a->count++;
++        nvgTransformPoint(&v->x,&v->y,m,r->x1+dx,r->y1+dy);
++        v->u = (x+dx)/GLYPH_SIZE;
++        v->v = (y+dy)/GLYPH_SIZE;
++    }
++    return true;
++}
++
+ /**********************
+ *  STATIC PROTOTYPES
+ **********************/
+@@ -66,6 +154,7 @@
+ {
+     LV_ASSERT_NULL(u);
+     LV_ASSERT(u->letter_cache == NULL);
++    u->glyph_atlas = NULL;
+     LV_ASSERT(u->letter_pending == NULL);
+ 
+     const lv_cache_ops_t ops = {
+@@ -91,6 +180,12 @@
+ 
+     lv_cache_destroy(u->letter_cache, NULL);
+     u->letter_cache = NULL;
++    glyph_atlas_t * a = u->glyph_atlas;
++    if(a) {
++        nvgDeleteImage(u->vg, a->texture);
++        lv_free(a);
++        u->glyph_atlas = NULL;
++    }
+ }
+ 
+ void lv_draw_nanovg_letter(lv_draw_task_t * t, const lv_draw_letter_dsc_t * dsc, const lv_area_t * coords)
+@@ -116,6 +211,7 @@
+         .x = coords->x1, .y = coords->y1
+     },
+     dsc->font, dsc->unicode, draw_letter_cb);
++    flush_letters((lv_draw_nanovg_unit_t *)t->draw_unit);
+ 
+     if(glyph_dsc._draw_buf) {
+         lv_draw_buf_destroy(glyph_dsc._draw_buf);
+@@ -129,6 +225,7 @@
+ {
+     LV_PROFILER_DRAW_BEGIN;
+     lv_draw_label_iterate_characters(t, dsc, coords, draw_letter_cb);
++    flush_letters((lv_draw_nanovg_unit_t *)t->draw_unit);
+     LV_PROFILER_DRAW_END;
+ }
+ 
+@@ -165,7 +262,7 @@
+     return true;
+ }
+ 
+-static void draw_letter_bitmap(lv_draw_task_t * t, const lv_draw_glyph_dsc_t * dsc, int image_handle)
++static void draw_letter_bitmap(lv_draw_task_t * t, const lv_draw_glyph_dsc_t * dsc, int image_handle, int slot)
+ {
+     LV_PROFILER_DRAW_BEGIN;
+ 
+@@ -184,7 +281,15 @@
+         float w = lv_area_get_width(dsc->letter_coords);
+         float h = lv_area_get_height(dsc->letter_coords);
+ 
+-        NVGpaint paint = nvgImagePattern(u->vg, x, y, w, h, 0, image_handle, 1.0f);
++        if(queue_letter(u,dsc,slot)) { LV_PROFILER_DRAW_END; return; }
++        flush_letters(u);
++        NVGpaint paint;
++        if(slot>=0) {
++            float dx = slot % GLYPH_SIDE * GLYPH_TILE + 1;
++            float dy = slot / GLYPH_SIDE * GLYPH_TILE + 1;
++            paint = nvgImagePattern(u->vg,x-dx,y-dy,GLYPH_SIZE,GLYPH_SIZE,0,image_handle,1.0f);
++        }
++        else paint = nvgImagePattern(u->vg, x, y, w, h, 0, image_handle, 1.0f);
+         paint.innerColor = paint.outerColor = nvgRGBA(dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+ 
+         nvgBeginPath(u->vg);
+@@ -199,7 +304,7 @@
+     LV_PROFILER_DRAW_END;
+ }
+ 
+-static inline int letter_get_image_handle(lv_draw_nanovg_unit_t * u, lv_font_glyph_dsc_t * g_dsc)
++static inline int letter_get_image_handle(lv_draw_nanovg_unit_t * u, lv_font_glyph_dsc_t * g_dsc, int * slot)
+ {
+     LV_PROFILER_DRAW_BEGIN;
+ 
+@@ -213,6 +318,7 @@
+         size_t free_size = lv_cache_get_free_size(u->letter_cache, NULL);
+         if(free_size == 0) {
+             LV_LOG_INFO("letter cache is full, release all pending cache entries");
++            flush_letters(u);
+             lv_nanovg_end_frame(u);
+         }
+ 
+@@ -230,6 +336,7 @@
+     letter_item_t * letter_item = lv_cache_entry_get_data(cache_node_entry);
+ 
+     LV_PROFILER_DRAW_END;
++    *slot = letter_item->slot;
+     return letter_item->image_handle;
+ }
+ 
+@@ -262,7 +369,9 @@
+     }
+ 
+     LV_PROFILER_DRAW_BEGIN_TAG("nvgCreateImage");
+-    item->image_handle = nvgCreateImage(item->u->vg, w, h, 0, NVG_TEXTURE_ALPHA, lv_draw_buf_goto_xy(bitmap_draw_buf, 0,
++    item->slot = pack_letter(item->u,bitmap_draw_buf,w,h);
++    if(item->slot>=0) item->image_handle = ((glyph_atlas_t *)item->u->glyph_atlas)->texture;
++    else item->image_handle = nvgCreateImage(item->u->vg, w, h, 0, NVG_TEXTURE_ALPHA, lv_draw_buf_goto_xy(bitmap_draw_buf, 0,
+                                                                                                      0));
+     LV_PROFILER_DRAW_END_TAG("nvgCreateImage");
+ 
+@@ -278,7 +387,11 @@
+     LV_UNUSED(user_data);
+     LV_PROFILER_DRAW_BEGIN;
+     LV_LOG_TRACE("image_handle: %d", item->image_handle);
+-    nvgDeleteImage(item->u->vg, item->image_handle);
++    if(item->slot>=0) {
++        glyph_atlas_t * a = item->u->glyph_atlas;
++        a->slots[a->available++] = item->slot;
++    }
++    else nvgDeleteImage(item->u->vg, item->image_handle);
+     item->image_handle = -1;
+     LV_PROFILER_DRAW_END;
+ }
+@@ -295,18 +408,20 @@
+     lv_draw_nanovg_unit_t * u = (lv_draw_nanovg_unit_t *)t->draw_unit;
+ 
+     if(glyph_draw_dsc) {
++        if(glyph_draw_dsc->format > LV_FONT_GLYPH_FORMAT_A8 || glyph_draw_dsc->format == LV_FONT_GLYPH_FORMAT_NONE) flush_letters(u);
+         switch(glyph_draw_dsc->format) {
+             case LV_FONT_GLYPH_FORMAT_A1:
+             case LV_FONT_GLYPH_FORMAT_A2:
+             case LV_FONT_GLYPH_FORMAT_A3:
+             case LV_FONT_GLYPH_FORMAT_A4:
+             case LV_FONT_GLYPH_FORMAT_A8: {
+-                    int image_handle = letter_get_image_handle(u, glyph_draw_dsc->g);
++                    int slot;
++                    int image_handle = letter_get_image_handle(u, glyph_draw_dsc->g, &slot);
+                     if(image_handle < 0) {
+                         return;
+                     }
+ 
+-                    draw_letter_bitmap(t, glyph_draw_dsc, image_handle);
++                    draw_letter_bitmap(t, glyph_draw_dsc, image_handle, slot);
+                 }
+                 break;
+ 
+@@ -358,6 +473,7 @@
+     }
+ 
+     if(fill_draw_dsc && fill_area) {
++        flush_letters(u);
+         lv_draw_nanovg_fill(t, fill_draw_dsc, fill_area);
+     }
+ }

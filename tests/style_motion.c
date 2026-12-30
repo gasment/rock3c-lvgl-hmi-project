@@ -1,0 +1,320 @@
+#include "style_motion.h"
+#include "style_native.h"
+#include <assert.h>
+#include <stdio.h>
+
+static unsigned rgb(lv_obj_t *o){
+    return lv_color_to_u32(lv_obj_get_style_text_color(o,0))&0xffffff;
+}
+static void check_coords(lv_obj_t *o,int x,int y){
+    lv_obj_update_layout(o);
+    lv_area_t area;
+    lv_obj_get_coords(o,&area);
+    if(area.x1!=x||area.y1!=y)fprintf(stderr,"got (%d,%d), want (%d,%d)\n",area.x1,area.y1,x,y);
+    assert(area.x1==x&&area.y1==y);
+}
+static void check_position(void){
+    lv_obj_t *o=lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o,40,20);
+    hmi_style_slot_t x,y,tx,ty;
+    assert(hmi_style_resolve(&x,"x_len",""));
+    assert(hmi_style_resolve(&y,"y",""));
+    assert(hmi_style_resolve(&tx,"translate_x_len",""));
+    assert(hmi_style_resolve(&ty,"translate_y",""));
+    assert(sm_watch(o,0,sm_group("tr_transform"),200));
+    assert(sm_watch(o,0,sm_group("tr_left"),400));
+    assert(sm_watch(o,0,sm_group("tr_top"),100|(50<<19)));
+    assert(hmi_style_apply(o,&x,20)&&hmi_style_apply(o,&y,10));
+    assert(hmi_style_apply(o,&tx,-10)&&hmi_style_apply(o,&ty,4));
+    check_coords(o,10,14);
+    assert(!sm_active());
+    sm_seed_transparent();
+    assert(hmi_style_apply(o,&x,(1<<24)+50)&&hmi_style_apply(o,&y,50));
+    assert(hmi_style_apply(o,&tx,(1<<24)+25)&&hmi_style_apply(o,&ty,-16));
+    sm_tick(1000);
+    assert(sm_active()==3);
+    check_coords(o,10,14);
+    sm_tick(1050);check_coords(o,25,9);
+    sm_tick(1100);check_coords(o,40,24);
+    // Retarget both axes from the displayed point, leaving left/top alone.
+    assert(hmi_style_apply(o,&tx,-10)&&hmi_style_apply(o,&ty,4));
+    sm_tick(1100);check_coords(o,40,24);
+    sm_tick(1200);check_coords(o,55,49);
+    sm_tick(1400);check_coords(o,90,54);
+    assert(!sm_active()&&LV_COORD_IS_PCT(lv_obj_get_style_x(o,0)));
+    assert(hmi_style_apply(o,&tx,50));
+    sm_tick(1500);sm_tick(1600);check_coords(o,120,54);
+    lv_obj_set_hidden(o,true);
+    sm_tick(1610);
+    assert(!sm_active());
+    assert(hmi_style_apply(o,&tx,-40));
+    lv_obj_set_hidden(o,false);
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    check_coords(o,60,54);
+    assert(!sm_active());
+    assert(hmi_style_apply(o,&x,70));
+    sm_tick(1700);
+    lv_obj_delete(o);
+    assert(!sm_active());
+    puts("position: initial, delay, percent, reversal, hide and deletion OK");
+}
+static void size_tick(lv_obj_t *o,unsigned delta,int w,int h){
+    lv_tick_inc(delta);
+    sm_tick(lv_tick_get());
+    lv_obj_update_layout(o);
+    if(lv_obj_get_width(o)!=w||lv_obj_get_height(o)!=h)
+        fprintf(stderr,"size got %d x %d, want %d x %d\n",lv_obj_get_width(o),lv_obj_get_height(o),w,h);
+    assert(lv_obj_get_width(o)==w&&lv_obj_get_height(o)==h);
+    assert(lv_obj_get_x(o)==100-w/2);
+}
+static void check_size(void){
+    lv_obj_t *o=lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_x(o,lv_pct(50));
+    lv_obj_set_style_translate_x(o,lv_pct(-50),0);
+    assert(sm_watch(o,0,sm_group("tr_width"),200));
+    assert(sm_watch(o,0,sm_group("tr_height"),100|(50<<19)));
+    lv_obj_set_size(o,40,20);
+    size_tick(o,0,40,20);
+    assert(!sm_active());
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    lv_obj_set_size(o,lv_pct(60),60);
+    size_tick(o,0,40,20);
+    size_tick(o,50,60,20);
+    size_tick(o,50,80,40);
+    lv_obj_set_width(o,40);
+    size_tick(o,0,80,40);
+    size_tick(o,50,70,60);
+    size_tick(o,150,40,60);
+    assert(!sm_active());
+    lv_obj_set_style_max_width(o,100,0);
+    lv_obj_set_width(o,lv_pct(80));
+    size_tick(o,0,40,60);
+    size_tick(o,200,100,60);
+    assert(lv_obj_get_style_width(o,0)==lv_pct(80));
+    lv_obj_t *child=lv_obj_create(o);
+    lv_obj_set_size(child,60,20);
+    lv_obj_set_size(o,LV_SIZE_CONTENT,LV_SIZE_CONTENT);
+    size_tick(o,0,100,60);
+    size_tick(o,100,80,40);
+    size_tick(o,100,60,20);
+    lv_obj_set_size(child,100,60);
+    size_tick(o,0,60,20);
+    size_tick(o,100,80,40);
+    lv_obj_set_hidden(o,true);
+    size_tick(o,1,100,60);
+    assert(!sm_active());
+    lv_obj_set_hidden(o,false);
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    lv_obj_set_size(child,40,20);
+    size_tick(o,0,100,60);
+    assert(sm_active());
+    lv_obj_delete(o);
+    assert(!sm_active());
+    o=lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_x(o,lv_pct(50));
+    lv_obj_set_style_translate_x(o,lv_pct(-50),0);
+    assert(sm_watch(o,0,SM_WIDTH,200));
+    lv_obj_set_size(o,0,20);
+    size_tick(o,0,0,20);
+    lv_display_send_event(lv_obj_get_display(o),LV_EVENT_REFR_READY,NULL);
+    lv_obj_set_width(o,80);
+    size_tick(o,0,0,20);
+    size_tick(o,100,40,20);
+    lv_obj_set_width(o,80);
+    size_tick(o,100,80,20);
+    assert(!sm_active());
+    lv_obj_delete(o);
+    puts("size: centered, delay, clamp, percent, reversal, auto, zero, hide and deletion OK");
+}
+static void check_loops(void){
+    lv_obj_t *o=lv_obj_create(lv_screen_active());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o,40,20);
+    unsigned breathe=(1u<<19)|2000;
+    uint32_t origin=UINT32_MAX-400;
+    assert(sm_loop_alpha(breathe,&origin,origin-1)==255);
+    assert(sm_loop_alpha(breathe,&origin,599)==128);
+    assert(sm_loop_alpha(breathe,&origin,2599)==128 && origin==1599);
+    assert(sm_background_alpha(breathe,0)==255);
+    assert(sm_background_alpha(breathe,1000)==128);
+    assert(sm_background_alpha(breathe,2000)==255);
+    assert(sm_background_alpha((3u<<19)|1000,500)==0);
+    assert(!sm_loop_watch(o,0,1));
+    assert(sm_watch(o,0,SM_BG,200));
+    assert(sm_loop_watch(o,LV_STATE_CHECKED,breathe));
+    assert(sm_loop_watch(o,LV_STATE_PRESSED,0));
+    hmi_style_slot_t a;
+    assert(hmi_style_resolve(&a,"bg_opa","default"));
+    assert(hmi_style_apply(o,&a,200));
+    lv_obj_update_layout(o);
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    assert(!sm_active());
+    lv_obj_add_state(o,LV_STATE_CHECKED);
+    sm_tick(1000);sm_tick(2000);
+    assert(sm_repeating()==1&&sm_active()==1);
+    assert(lv_obj_get_style_bg_opa(o,0)==100);
+    assert(hmi_style_apply(o,&a,100));
+    sm_tick(2000);sm_tick(2200);
+    assert(lv_obj_get_style_bg_opa(o,0)==60);
+    lv_obj_add_state(o,LV_STATE_PRESSED);
+    sm_tick(2220);
+    assert(!sm_active() && !sm_repeating() && lv_obj_get_style_bg_opa(o,0)==100);
+    lv_obj_remove_state(o,LV_STATE_PRESSED);
+    sm_tick(2230);
+    assert(sm_active()==1);
+    lv_obj_delete(o);
+    assert(!sm_active() && !sm_repeating());
+    puts("loop envelopes, transition composition, state override and cleanup OK");
+}
+static void check_image_loops(void){
+    assert(sm_group("anim_image")==SM_IMAGE_LOOP);
+    assert(sm_group("anim_bg")==SM_LOOP);
+    lv_obj_t *o=lv_image_create(lv_screen_active());
+    lv_obj_set_size(o,30,30);
+    lv_obj_set_style_bg_opa(o,200,0);
+    lv_obj_set_style_image_opa(o,160,0);
+    lv_obj_update_layout(o);
+    unsigned pulse=(2u<<19)|2000,blink=(3u<<19)|1000;
+    assert(!sm_image_loop_watch(o,0,123));
+    assert(sm_image_loop_watch(o,0,0));
+    assert(sm_loop_watch(o,0,0));
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    assert(!sm_repeating());
+    assert(sm_image_loop_watch(o,0,pulse));
+    assert(sm_loop_watch(o,0,blink));
+    sm_tick(1000);sm_tick(1500);
+    assert(sm_repeating()==2 && sm_active()==2);
+    assert(lv_obj_get_style_image_opa(o,0)==80 && lv_obj_get_style_bg_opa(o,0)==0);
+    assert(sm_image_loop_watch(o,0,pulse));
+    sm_tick(2000);
+    assert(lv_obj_get_style_image_opa(o,0)==0 && lv_obj_get_style_bg_opa(o,0)==200);
+    assert(sm_image_loop_watch(o,0,0));
+    sm_tick(2500);
+    assert(lv_obj_get_style_image_opa(o,0)==160 && lv_obj_get_style_bg_opa(o,0)==0);
+    assert(sm_repeating()==1);
+    assert(sm_loop_watch(o,0,0));
+    assert(sm_image_loop_watch(o,LV_STATE_CHECKED,blink));
+    lv_obj_add_state(o,LV_STATE_CHECKED);
+    sm_tick(2600);sm_tick(3100);
+    assert(lv_obj_get_style_image_opa(o,0)==0 && lv_obj_get_style_bg_opa(o,0)==200);
+    lv_obj_set_hidden(o,true);
+    sm_tick(3200);
+    assert(!sm_active() && !sm_repeating() && lv_obj_get_style_image_opa(o,0)==160);
+    lv_obj_set_hidden(o,false);
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    assert(sm_repeating()==1);
+    lv_obj_delete(o);
+    assert(!sm_active() && !sm_repeating());
+    puts("independent image/background loops, dynamic restart, state, hide and cleanup OK");
+}
+static hmi_style_slot_t arc_style(lv_part_t part,const char *name,const char *state){
+    hmi_style_slot_t slot;
+    assert(hmi_style_resolve(&slot,name,state));
+    slot.selector|=part;
+    hmi_style_arc(&slot);
+    return slot;
+}
+static void check_arc_styles(void){
+    lv_obj_t *o=lv_arc_create(lv_screen_active());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o,60,60);
+    const lv_part_t fill=LV_PART_INDICATOR;
+    hmi_style_slot_t track=arc_style(LV_PART_MAIN,"bg_color","default");
+    hmi_style_slot_t color=arc_style(fill,"bg_color","default");
+    hmi_style_slot_t pressed=arc_style(fill,"bg_color","pressed");
+    hmi_style_slot_t alpha=arc_style(fill,"bg_opa","default");
+    hmi_style_slot_t knob=arc_style(LV_PART_KNOB,"bg_color","default");
+    hmi_style_slot_t loop=arc_style(fill,"anim_bg","pressed");
+    hmi_style_slot_t transition=arc_style(fill,"tr_bg","default");
+    assert(track.prop==LV_STYLE_ARC_COLOR && color.prop==LV_STYLE_ARC_COLOR);
+    assert(alpha.prop==LV_STYLE_ARC_OPA && knob.prop==LV_STYLE_BG_COLOR);
+    assert(loop.motion==SM_ARC_LOOP && transition.motion==SM_ARC);
+    assert(arc_style(LV_PART_KNOB,"anim_bg","checked").motion==SM_LOOP);
+    assert(arc_style(LV_PART_KNOB,"tr_bg","default").motion==SM_BG);
+    assert(hmi_style_apply(o,&track,0x2468ac));
+    assert(hmi_style_apply(o,&color,0xff0000));
+    assert(hmi_style_apply(o,&pressed,0x0000ff));
+    assert(hmi_style_apply(o,&alpha,200));
+    assert(hmi_style_apply(o,&knob,0x00ff00));
+    assert(sm_arc_loop_watch(o,loop.selector,(1u<<19)|200));
+    assert(sm_watch(o,fill,transition.motion,200));
+    lv_obj_update_layout(o);
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    assert(!sm_active());
+    lv_obj_add_state(o,LV_STATE_PRESSED);
+    sm_tick(1000);sm_tick(1100);
+    assert(sm_repeating()==1 && sm_active()==1);
+    assert((lv_color_to_u32(lv_obj_get_style_arc_color(o,fill))&0xffffff)==0x800080);
+    assert(lv_obj_get_style_arc_opa(o,fill)==100);
+    assert((lv_color_to_u32(lv_obj_get_style_arc_color(o,0))&0xffffff)==0x2468ac);
+    assert(lv_obj_get_style_bg_opa(o,0)==0);
+    assert((lv_color_to_u32(lv_obj_get_style_bg_color(o,LV_PART_KNOB))&0xffffff)==0x00ff00);
+    sm_tick(1200);
+    assert(lv_obj_get_style_arc_opa(o,fill)==200);
+    assert(sm_arc_loop_watch(o,loop.selector,0));
+    sm_tick(1300);
+    assert(!sm_repeating() && !sm_active());
+    assert(hmi_style_apply(o,&alpha,80));
+    sm_tick(1400);sm_tick(1500);
+    assert(lv_obj_get_style_arc_opa(o,fill)==140);
+    lv_obj_delete(o);
+    assert(!sm_active());
+    puts("circular slider track, indicator, knob, transition and animation OK");
+}
+int main(void){
+    lv_init();
+    lv_display_t *display=lv_display_create(200,80);
+    check_position();
+    check_size();
+    check_loops();
+    check_image_loops();
+    check_arc_styles();
+    lv_obj_t *o=lv_label_create(lv_screen_active());
+    hmi_style_slot_t color,pressed;
+    assert(hmi_style_resolve(&color,"text_color","default"));
+    assert(hmi_style_resolve(&pressed,"text_color","pressed"));
+    assert(sm_watch(o,0,SM_TEXT,200|(20<<19)));
+    assert(hmi_style_apply(o,&color,0xff0000));
+    assert(hmi_style_apply(o,&pressed,0x0000ff));
+    assert(!sm_active());
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    lv_obj_add_state(o,LV_STATE_PRESSED);
+    sm_tick(100);sm_tick(120);
+    assert(rgb(o)==0xff0000 && sm_active()==1);
+    sm_tick(220);
+    assert(rgb(o)==0x800080);
+    lv_obj_remove_state(o,LV_STATE_PRESSED);
+    sm_tick(220);
+    assert(rgb(o)==0x800080);
+    sm_tick(340);
+    assert(rgb(o)==0xc00040);
+    sm_tick(440);
+    assert(rgb(o)==0xff0000&&!sm_active());
+    assert(hmi_style_apply(o,&color,0x00ff00));
+    sm_tick(500);sm_tick(620);
+    assert(rgb(o)==0x808000);
+    lv_obj_set_hidden(o,true);
+    sm_tick(621);
+    assert(!sm_active() && rgb(o)==0x00ff00);
+    lv_obj_set_hidden(o,false);
+    lv_obj_send_event(o,LV_EVENT_DRAW_MAIN_BEGIN,NULL);
+    assert(hmi_style_apply(o,&color,0xff0000));
+    sm_tick(622);
+    lv_obj_delete(o);
+    assert(!sm_active());
+    assert(sm_progress(200,UINT32_MAX)==0);
+    for(unsigned ease=0;ease<=4;ease++){
+        unsigned previous=0;
+        for(unsigned i=0;i<=256;i++){
+            unsigned t=sm_progress(256|(ease<<16),i);
+            assert(t>=previous&&t<=256);
+            previous=t;
+        }
+        assert(previous==256);
+    }
+    lv_display_delete(display);lv_deinit();
+    puts("style transitions: timing, state, reversal, hide and deletion OK");
+}

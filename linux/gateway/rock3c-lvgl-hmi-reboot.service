@@ -1,0 +1,6 @@
+[Unit]
+Description=Reboot the system from ROCK 3C LVGL HMI
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block reboot

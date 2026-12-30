@@ -1,0 +1,17 @@
+[Unit]
+Description=ROCK 3C Waveshare GT9271 touchscreen
+ConditionKernelCommandLine=rock3c_output=dsi
+Requires=rock3c-panel.service
+After=rock3c-panel.service
+
+[Service]
+Type=simple
+Environment=TOUCH_ROTATION=0
+EnvironmentFile=-/etc/default/rock3c-touch
+ExecStartPre=/bin/bash -c 'for ((i=0; i<30; i++)); do if [[ -e /sys/class/backlight/rock3c-waveshare/brightness && -c /dev/uinput ]]; then exit 0; fi; sleep 0.5; done; exit 1'
+ExecStart=/usr/local/lib/rock3c-display/rock3c-touch ${TOUCH_ROTATION}
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+marker=/run/rock3c-lvgl-hmi-console
+if [ -e "$marker" ]; then exit 0; fi
+install -m 0644 /dev/null "$marker"
+if /usr/bin/systemctl start getty@tty1.service && /usr/bin/chvt 1; then
+    exit 0
+fi
+rm -f "$marker"
+exit 1

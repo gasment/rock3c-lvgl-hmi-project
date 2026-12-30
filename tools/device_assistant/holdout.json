@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {"text": "书房那盏台灯麻烦开一下呗", "device": "study1_desk", "intent": "on", "group": "paraphrase"},
+    {"text": "客厅的风扇帮我停一停", "device": "living1_fan", "intent": "off", "group": "paraphrase"},
+    {"text": "主卧冷气给我定在二十三度", "device": "master2_ac", "intent": "set_temperature", "group": "paraphrase"},
+    {"text": "客房床头灯调到四成亮度吧", "device": "guest2_bed", "intent": "set_brightness", "group": "paraphrase"},
+    {"text": "浴室排气扇还转着没", "device": "bath1_fan", "intent": "query", "group": "paraphrase"},
+    {"text": "客厅湿度计读数多少了", "device": "living1_rh", "intent": "query", "group": "paraphrase"},
+    {"text": "一层廊灯给我开一下", "device": "hall1_light", "intent": "on", "group": "contrast"},
+    {"text": "二层廊灯给我开一下", "device": "hall2_light", "intent": "on", "group": "contrast"},
+    {"text": "主卧阅读灯亮着没", "device": "master2_bed", "intent": "query", "group": "contrast"},
+    {"text": "客卧阅读灯亮着没", "device": "guest2_bed", "intent": "query", "group": "contrast"},
+    {"text": "切断热水壶电源", "device": "kitchen1_kettle", "intent": "off", "group": "direct"},
+    {"text": "一楼客厅空调设定温度是多少", "device": "living1_ac", "intent": "query", "group": "direct"},
+    {"text": "厨房的插座还有电吗", "device": null, "intent": "ambiguous", "group": "ambiguous"},
+    {"text": "过道里的灯麻烦熄一下", "device": null, "intent": "ambiguous", "group": "ambiguous"},
+    {"text": "帮我开下那台", "device": null, "intent": "ambiguous", "group": "ambiguous"},
+    {"text": "先别开书房台灯", "device": null, "intent": "unsupported", "group": "unsupported"},
+    {"text": "客厅落地扇不要关啊", "device": null, "intent": "unsupported", "group": "unsupported"},
+    {"text": "如果客厅超过三十度就开客厅空调", "device": null, "intent": "unsupported", "group": "unsupported"},
+    {"text": "开餐厅吊灯再关书房台灯", "device": null, "intent": "unsupported", "group": "unsupported"},
+    {"text": "帮我把二楼主卧窗帘拉开", "device": null, "intent": "unsupported", "group": "unsupported"}
+  ]
+}

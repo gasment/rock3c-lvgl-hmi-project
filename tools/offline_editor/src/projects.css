@@ -1,0 +1,23 @@
+#offlineProjects { width:min(740px,94vw); overflow:auto; }
+#offlineProjects.op-files-only .op-management { display:none; }
+#offlineProjects.op-files-only #op-files { max-height:48vh; }
+#offlineProjects .op-head, #offlineProjects .op-actions, #offlineProjects .op-rows > div {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+}
+#offlineProjects .op-head { margin:0 0 12px; }
+#offlineProjects b { font-size:16px; }
+#offlineProjects .op-head span { color:var(--teal); font-size:13px; overflow-wrap:anywhere; }
+#offlineProjects p { margin:10px 0; line-height:1.6; }
+#offlineProjects .op-rows {
+  max-height:19vh; overflow:auto; border:1px solid var(--line);
+  border-radius:8px; margin:12px 0 18px;
+}
+#offlineProjects .op-rows:empty { display:none; }
+#offlineProjects .op-rows > div { padding:8px 12px; }
+#offlineProjects .op-rows > div + div { border-top:1px solid var(--line); }
+#offlineProjects .op-rows > div > div, #op-prefix { flex:1; overflow-wrap:anywhere; }
+#offlineProjects .op-rows small { display:block; }
+#offlineProjects .op-rows button, #offlineBrowse { padding:4px 9px; font-size:13px; }
+#offlineBrowse { margin-left:12px; font-weight:400; }
+#op-notice { color:var(--teal); display:block; margin-top:12px; overflow-wrap:anywhere; }
+#offlineProjects .error { color:var(--editor-danger,#a53024) !important; }

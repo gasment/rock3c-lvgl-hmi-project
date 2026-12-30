@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · {{.Brand}}</title>
+  <link rel="stylesheet" href="/login-assets/admin.css">
+  <script defer src="/login-assets/login.js"></script>
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <p class="brand">
+      <span class="brand-mark"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M7 11h3l2-3 2 6 2-3h1M8 21h8m-4-4v4"/></svg></span>
+      <span>{{.Brand}}</span>
+    </p>
+    <h1>登录管理后台</h1>
+    <form id="login">
+      <label>用户名<input name="username" autocomplete="username" required autofocus></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary">登录</button>
+      <p id="message" role="status"></p>
+    </form>
+  </main>
+</body>
+</html>

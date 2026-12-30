@@ -1,0 +1,15 @@
+--- a/src/core/lv_obj_pos.c
++++ b/src/core/lv_obj_pos.c
+@@ -119,2 +119,6 @@
++/* Product callback. Preserve authored units and intrinsic measurement while
++ * animating the resolved border box, before layout emits size events. */
++void (*hmi_resolved_size)(lv_obj_t *, int32_t *, int32_t *);
++
+ bool lv_obj_refr_size(lv_obj_t * obj)
+ {
+@@ -178,3 +182,5 @@
++    if(hmi_resolved_size) hmi_resolved_size(obj, &w, &h);
++
+     /*Do nothing if the size is not changed*/
+     /*It is very important else recursive resizing can occur without size change*/
+     if(lv_obj_get_width(obj) == w && lv_obj_get_height(obj) == h)

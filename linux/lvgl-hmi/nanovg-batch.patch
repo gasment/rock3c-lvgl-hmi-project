@@ -1,0 +1,507 @@
+--- a/src/libs/nanovg/nanovg_gl.h
++++ b/src/libs/nanovg/nanovg_gl.h
+@@ -128,10 +128,12 @@
+     NSVG_SHADER_FILLGRAD,
+     NSVG_SHADER_FILLIMG,
+     NSVG_SHADER_SIMPLE,
+-    NSVG_SHADER_IMG
++    NSVG_SHADER_IMG,
++    NSVG_SHADER_ROUND,
++    NSVG_SHADER_ALPHA
+ };
+ 
+-#define GLNVG_SHADER_COUNT 4
++#define GLNVG_SHADER_COUNT 6
+ 
+ #if NANOVG_GL_USE_UNIFORMBUFFER
+ enum GLNVGuniformBindings {
+@@ -170,6 +172,7 @@
+     GLNVG_CONVEXFILL,
+     GLNVG_STROKE,
+     GLNVG_TRIANGLES,
++    GLNVG_BATCH,
+ };
+ 
+ struct GLNVGcall {
+@@ -181,6 +184,7 @@
+     int triangleCount;
+     int uniformOffset;
+     int shaderType;
++    NVGscissor batchClip;
+     GLNVGblend blendFunc;
+ };
+ typedef struct GLNVGcall GLNVGcall;
+@@ -482,6 +486,8 @@
+ 
+     glBindAttribLocation(prog, 0, "vertex");
+     glBindAttribLocation(prog, 1, "tcoord");
++    glBindAttribLocation(prog, 2, "geometryParams");
++    glBindAttribLocation(prog, 3, "tint");
+ 
+     glLinkProgram(prog);
+     glGetProgramiv(prog, GL_LINK_STATUS, &status);
+@@ -561,6 +567,14 @@
+         "	uniform vec2 viewSize;\n"
+         "	in vec2 vertex;\n"
+         "	in vec2 tcoord;\n"
++        "#if SHADER_TYPE >= 4\n"
++        "in vec4 tint;\n"
++        "out vec4 v_tint;\n"
++        "#if SHADER_TYPE == 4\n"
++        "in vec3 geometryParams;\n"
++        "out vec3 v_geometry;\n"
++        "#endif\n"
++        "#endif\n"
+         "	out vec2 ftcoord;\n"
+         "	out vec2 fpos;\n"
+         "	out vec2 v_scissorPos;\n"
+@@ -569,6 +583,14 @@
+         "	uniform vec2 viewSize;\n"
+         "	attribute highp vec2 vertex;\n"
+         "	attribute vec2 tcoord;\n"
++        "#if SHADER_TYPE >= 4\n"
++        "attribute vec4 tint;\n"
++        "varying vec4 v_tint;\n"
++        "#if SHADER_TYPE == 4\n"
++        "attribute vec3 geometryParams;\n"
++        "varying vec3 v_geometry;\n"
++        "#endif\n"
++        "#endif\n"
+         "	varying vec2 ftcoord;\n"
+         "	varying vec2 fpos;\n"
+         "	varying vec2 v_scissorPos;\n"
+@@ -604,6 +626,12 @@
+         "#endif\n"
+         "void main(void) {\n"
+         "	ftcoord = tcoord;\n"
++        "#if SHADER_TYPE >= 4\n"
++        "    v_tint = tint;\n"
++        "#if SHADER_TYPE == 4\n"
++        "    v_geometry = geometryParams;\n"
++        "#endif\n"
++        "#endif\n"
+         "	fpos = vertex;\n"
+         "	gl_Position = vec4(2.0*vertex.x/viewSize.x - 1.0, 1.0 - 2.0*vertex.y/viewSize.y, 0, 1);\n"
+         "	#if SHADER_TYPE != 2\n" // Not SIMPLE
+@@ -681,6 +709,19 @@
+         "}\n"
+         "\n"
+         "// Scissoring\n"
++        "#if SHADER_TYPE >= 4\n"
++        "#ifdef NANOVG_GL3\n"
++        "in vec4 v_tint;\n"
++        "#if SHADER_TYPE == 4\n"
++        "in vec3 v_geometry;\n"
++        "#endif\n"
++        "#else\n"
++        "varying vec4 v_tint;\n"
++        "#if SHADER_TYPE == 4\n"
++        "varying vec3 v_geometry;\n"
++        "#endif\n"
++        "#endif\n"
++        "#endif\n"
+         "float scissorMask(vec2 p) {\n"
+         "	vec2 sc = (abs(p) - scissorExt);\n"
+         "	sc = vec2(0.5,0.5) - sc * scissorScale;\n"
+@@ -750,7 +791,19 @@
+         "		else if (texType == 5) color = vec4(color.bgr*color.a, color.a);"  // BGR swizzle + premultiply
+         "		color *= scissor;\n"
+         "		result = color * innerCol;\n"
+-        "	#endif\n"
++        "#elif SHADER_TYPE == 4\n"
++        "    vec2 d = vec2(max(abs(ftcoord.x) - v_geometry.x, 0.0), ftcoord.y);\n"
++        "    float dist = length(d);\n"
++        "    float outside = clamp(v_geometry.y - dist + 0.5, 0.0, 1.0);\n"
++        "    float inside = clamp(dist - v_geometry.z + 0.5, 0.0, 1.0);\n"
++        "    result = v_tint * (scissor * outside * inside);\n"
++        "#elif SHADER_TYPE == 5\n"
++        "#ifdef NANOVG_GL3\n"
++        "    result = v_tint * (scissor * texture(tex, ftcoord).x);\n"
++        "#else\n"
++        "    result = v_tint * (scissor * texture2D(tex, ftcoord).x);\n"
++        "#endif\n"
++        "#endif\n"
+         "#ifdef NANOVG_GL3\n"
+         "	outColor = result;\n"
+         "#else\n"
+@@ -1328,6 +1381,33 @@
+     return blend;
+ }
+ 
++/* Three NVGvertex slots per expanded vertex. Keep colors premultiplied
++ * in float, including fractional global opacity. */
++typedef struct {
++    NVGvertex pos;
++    NVGvertex params;
++    NVGcolor tint;
++} GLNVGbatchVertex;
++
++static void glnvg__drawBatch(GLNVGcontext * gl, GLNVGcall * call)
++{
++    size_t base = (size_t)call->triangleOffset * sizeof(NVGvertex);
++    int round = call->shaderType == NSVG_SHADER_ROUND;
++    GLsizei stride = round ? sizeof(GLNVGbatchVertex) : 2 * sizeof(NVGvertex);
++    glnvg__setUniforms(gl, call->uniformOffset, call->image, call->shaderType);
++    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (const GLvoid *)base);
++    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const GLvoid *)(base + 2 * sizeof(float)));
++    glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, (const GLvoid *)(base + sizeof(NVGvertex)));
++    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (const GLvoid *)(base + stride - sizeof(NVGvertex)));
++    if(round) glEnableVertexAttribArray(2);
++    glEnableVertexAttribArray(3);
++    glDrawArrays(GL_TRIANGLES, 0, call->triangleCount);
++    if(round) glDisableVertexAttribArray(2);
++    glDisableVertexAttribArray(3);
++    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(NVGvertex), (const GLvoid *)0);
++    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(NVGvertex), (const GLvoid *)(2 * sizeof(float)));
++}
++
+ static void glnvg__renderFlush(void * uptr)
+ {
+     LV_PROFILER_DRAW_BEGIN;
+@@ -1413,6 +1493,8 @@
+                 glnvg__stroke(gl, call);
+             else if(call->type == GLNVG_TRIANGLES)
+                 glnvg__triangles(gl, call);
++            else if(call->type == GLNVG_BATCH)
++                glnvg__drawBatch(gl, call);
+         }
+ 
+         glDisableVertexAttribArray(0);
+@@ -1674,11 +1756,81 @@
+     if(gl->ncalls > 0) gl->ncalls--;
+ }
+ 
++/* Merge only consecutive draws with identical render state.
++ * Do not cross a layer, clip, atlas change or intervening path. */
++static NVGvertex * glnvg__batch(GLNVGcontext * gl, NVGpaint * paint, NVGcompositeOperationState op,
++                               NVGscissor * clip, int shader, int count)
++{
++    int slots = shader == NSVG_SHADER_ROUND ? 3 : 2;
++    GLNVGblend blend = glnvg__blendCompositeOperation(op);
++    GLNVGcall * call = gl->ncalls ? &gl->calls[gl->ncalls - 1] : NULL;
++    if(!call || call->type != GLNVG_BATCH || call->shaderType != shader || call->image != paint->image ||
++       call->triangleOffset + call->triangleCount * slots != gl->nverts ||
++       lv_memcmp(&call->blendFunc, &blend, sizeof(blend)) || lv_memcmp(&call->batchClip, clip, sizeof(*clip))) {
++        call = glnvg__allocCall(gl);
++        if(!call) return NULL;
++        call->uniformOffset = glnvg__allocFragUniforms(gl, 1);
++        if(call->uniformOffset < 0) {
++            gl->ncalls--;
++            return NULL;
++        }
++        call->type = GLNVG_BATCH;
++        call->image = paint->image;
++        call->shaderType = shader;
++        call->blendFunc = blend;
++        call->batchClip = *clip;
++        call->triangleOffset = gl->nverts;
++        glnvg__convertPaint(gl, nvg__fragUniformPtr(gl, call->uniformOffset), paint, clip, 1, 1, -1);
++    }
++    int base = glnvg__allocVerts(gl, count * slots);
++    if(base < 0) {
++        if(!call->triangleCount) gl->ncalls--;
++        return NULL;
++    }
++    call->triangleCount += count;
++    return gl->verts + base;
++}
++
++static int glnvg__renderRound(void * uptr, NVGpaint * paint, NVGcompositeOperationState op, NVGscissor * clip,
++                              float x, float y, float x2, float y2, float radius, float hole)
++{
++    NVGvertex * out = glnvg__batch((GLNVGcontext *)uptr, paint, op, clip, NSVG_SHADER_ROUND, 6);
++    if(!out) return 0;
++    float dx = x2 - x, dy = y2 - y;
++    float len = sqrtf(dx * dx + dy * dy);
++    float ux = len ? dx / len : 1.0f, uy = len ? dy / len : 0.0f;
++    float cx = (x + x2) * 0.5f, cy = (y + y2) * 0.5f;
++    float h = radius + 0.5f, w = h + len * 0.5f;
++    GLNVGbatchVertex v;
++    v.tint = glnvg__premulColor(paint->innerColor);
++    v.params = (NVGvertex){len * 0.5f, radius, hole > 0 ? hole : -1, 0};
++    static const int corners[] = {0, 2, 3, 0, 3, 1};
++    for(int i = 0; i < 6; i++) {
++        float a = (corners[i] & 1) ? w : -w, b = (corners[i] & 2) ? h : -h;
++        v.pos = (NVGvertex){cx + a * ux - b * uy, cy + a * uy + b * ux, a, b};
++        lv_memcpy(out + i * 3, &v, sizeof(v));
++    }
++    return 1;
++}
++
+ static void glnvg__renderTriangles(void * uptr, NVGpaint * paint, NVGcompositeOperationState compositeOperation,
+                                    NVGscissor * scissor,
+                                    const NVGvertex * verts, int nverts, float fringe)
+ {
+     GLNVGcontext * gl = (GLNVGcontext *)uptr;
++    GLNVGtexture * tex = glnvg__findTexture(gl, paint->image);
++    if(tex && tex->type == NVG_TEXTURE_ALPHA && fringe == 1.0f && nverts > 0 && nverts % 3 == 0) {
++        NVGvertex * out = glnvg__batch(gl, paint, compositeOperation, scissor, NSVG_SHADER_ALPHA, nverts);
++        if(out) {
++            NVGcolor c = glnvg__premulColor(paint->innerColor);
++            NVGvertex tint = {c.ch.r, c.ch.g, c.ch.b, c.ch.a};
++            for(int i = 0; i < nverts; i++) {
++                out[i * 2] = verts[i];
++                out[i * 2 + 1] = tint;
++            }
++            return;
++        }
++    }
+     GLNVGcall * call = glnvg__allocCall(gl);
+     GLNVGfragUniforms * frag;
+ 
+@@ -1773,6 +1925,7 @@
+     params.renderFlush = glnvg__renderFlush;
+     params.renderFill = glnvg__renderFill;
+     params.renderStroke = glnvg__renderStroke;
++    params.renderRound = glnvg__renderRound;
+     params.renderTriangles = glnvg__renderTriangles;
+     params.renderDelete = glnvg__renderDelete;
+     params.userPtr = gl;
+--- a/src/libs/nanovg/nanovg.h
++++ b/src/libs/nanovg/nanovg.h
+@@ -651,6 +651,8 @@
+     float x, y, u, v;
+ };
+ typedef struct NVGvertex NVGvertex;
++int nvgRoundSegment(NVGcontext * ctx, float x, float y, float x2, float y2,
++                    float radius, float hole, NVGcolor color);
+ void nvgGlyphTriangles(NVGcontext * ctx, NVGpaint * paint, const NVGvertex * vertices, int count);
+ 
+ struct NVGpath {
+@@ -682,6 +684,8 @@
+                        float fringe, const float * bounds, const NVGpath * paths, int npaths);
+     void (*renderStroke)(void * uptr, NVGpaint * paint, NVGcompositeOperationState compositeOperation, NVGscissor * scissor,
+                          float fringe, float strokeWidth, const NVGpath * paths, int npaths);
++    int (*renderRound)(void * uptr, NVGpaint * paint, NVGcompositeOperationState op, NVGscissor * clip,
++                       float x, float y, float x2, float y2, float radius, float hole);
+     void (*renderTriangles)(void * uptr, NVGpaint * paint, NVGcompositeOperationState compositeOperation,
+                             NVGscissor * scissor, const NVGvertex * verts, int nverts, float fringe);
+     void (*renderDelete)(void * uptr);
+--- a/src/libs/nanovg/nanovg.c
++++ b/src/libs/nanovg/nanovg.c
+@@ -2317,6 +2317,29 @@
+     }
+ }
+ 
++int nvgRoundSegment(NVGcontext * ctx, float x, float y, float x2, float y2,
++                    float radius, float hole, NVGcolor color)
++{
++    NVGstate * s = nvg__getState(ctx);
++    const float * m = s->xform;
++    if(!ctx->params.renderRound || !ctx->params.edgeAntiAlias || !s->shapeAntiAlias ||
++       ctx->fringeWidth != 1.0f || radius <= 0.0f) return 0;
++    /* Distances in target pixels require a rigid transform. Keep the path
++     * renderer for sheared, scaled or non-AA geometry. */
++    if(fabsf(m[0]*m[0]+m[1]*m[1]-1.0f) > 0.00001f ||
++       fabsf(m[2]*m[2]+m[3]*m[3]-1.0f) > 0.00001f ||
++       fabsf(m[0]*m[2]+m[1]*m[3]) > 0.00001f) return 0;
++    nvgTransformPoint(&x, &y, m, x, y);
++    nvgTransformPoint(&x2, &y2, m, x2, y2);
++    NVGpaint paint;
++    color.ch.a *= s->alpha;
++    nvg__setPaintColor(&paint, color);
++    if(!ctx->params.renderRound(ctx->params.userPtr, &paint, s->compositeOperation, &s->scissor,
++                                x, y, x2, y2, radius, hole)) return 0;
++    ctx->drawCallCount++;
++    return 1;
++}
++
+ void nvgGlyphTriangles(NVGcontext * ctx, NVGpaint * paint, const NVGvertex * vertices, int count)
+ {
+     NVGstate * s = nvg__getState(ctx);
+--- a/src/draw/nanovg/lv_draw_nanovg_fill.c
++++ b/src/draw/nanovg/lv_draw_nanovg_fill.c
+@@ -53,11 +53,20 @@
+     nvgBeginPath(u->vg);
+ 
+     if(!hmi_corner_path(u->vg, dsc->base.obj, coords->x1, coords->y1,
+-                        lv_area_get_width(coords), lv_area_get_height(coords), 0))
++                        lv_area_get_width(coords), lv_area_get_height(coords), 0)) {
++        float r = lv_area_get_width(coords) * 0.5f;
++        float cx = coords->x1 + r, cy = coords->y1 + r;
++        if(dsc->grad.dir == LV_GRAD_DIR_NONE && dsc->radius >= r &&
++           lv_area_get_width(coords) == lv_area_get_height(coords) &&
++           nvgRoundSegment(u->vg, cx, cy, cx, cy, r, 0, lv_nanovg_color_convert(dsc->color, dsc->opa))) {
++            LV_PROFILER_DRAW_END;
++            return;
++        }
+         lv_nanovg_path_append_rect(u->vg,
+                                coords->x1, coords->y1,
+                                lv_area_get_width(coords), lv_area_get_height(coords),
+                                dsc->radius);
++    }
+ 
+     if(dsc->grad.dir != LV_GRAD_DIR_NONE) {
+ #if LV_USE_VECTOR_GRAPHIC
+--- a/src/draw/nanovg/lv_draw_nanovg_line.c
++++ b/src/draw/nanovg/lv_draw_nanovg_line.c
+@@ -83,6 +83,12 @@
+     int32_t dash_gap = dsc->dash_gap;
+     int32_t dash_l = dash_width + dash_gap;
+ 
++    if(!dash_width && dsc->round_start && dsc->round_end &&
++       nvgRoundSegment(u->vg, p1_x, p1_y, p2_x, p2_y, half_w, 0, lv_nanovg_color_convert(dsc->color, dsc->opa))) {
++        LV_PROFILER_DRAW_END;
++        return;
++    }
++
+     float dx = p2_x - p1_x;
+     float dy = p2_y - p1_y;
+     float inv_dl = axial ? 1.0f / fabsf(dx + dy) : nvg_math_inv_sqrtf(SQ(dx) + SQ(dy));
+--- a/src/draw/nanovg/lv_draw_nanovg_border.c
++++ b/src/draw/nanovg/lv_draw_nanovg_border.c
+@@ -78,6 +78,15 @@
+         return;
+     }
+ 
++    if(w == h && r_out == w * 0.5f && dsc->side == LV_BORDER_SIDE_FULL && dsc->width > 0) {
++        float cx = coords->x1 + r_out, cy = coords->y1 + r_out;
++        if(nvgRoundSegment(u->vg, cx, cy, cx, cy, r_out, r_out - dsc->width,
++                           lv_nanovg_color_convert(dsc->color, dsc->opa))) {
++            LV_PROFILER_DRAW_END;
++            return;
++        }
++    }
++
+     /* outer rect */
+     lv_nanovg_path_append_rect(u->vg,
+                                coords->x1, coords->y1,
+--- a/src/draw/nanovg/lv_draw_nanovg_label.c
++++ b/src/draw/nanovg/lv_draw_nanovg_label.c
+@@ -308,6 +308,15 @@
+ {
+     LV_PROFILER_DRAW_BEGIN;
+ 
++    /* Repeated letters need only one cache reference per submission.
++     * Collisions fall back to the regular cache and retain all pins. */
++    unsigned bucket = (g_dsc->gid.index ^ ((lv_uintptr_t)g_dsc->resolved_font >> 4)) % 128;
++    letter_item_t * pending = u->pending_glyph[bucket];
++    if(pending && lv_font_glyph_dsc_compare(&pending->g_dsc, g_dsc) == 0) {
++        *slot = pending->slot;
++        LV_PROFILER_DRAW_END;
++        return pending->image_handle;
++    }
+     letter_item_t search_key = { 0 };
+     search_key.u = u;
+     search_key.g_dsc = *g_dsc;
+@@ -334,6 +343,7 @@
+     lv_pending_add(u->letter_pending, &cache_node_entry);
+ 
+     letter_item_t * letter_item = lv_cache_entry_get_data(cache_node_entry);
++    u->pending_glyph[bucket] = letter_item;
+ 
+     LV_PROFILER_DRAW_END;
+     *slot = letter_item->slot;
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -116,6 +116,7 @@
+     unit->base_unit.delete_cb = draw_delete;
+     unit->base_unit.event_cb = draw_event_cb;
+     unit->base_unit.name = "NANOVG";
++    unit->base_unit.owns_glyph_buffer = true;
+ 
+     int nvg_flags = 0;
+     const char * nvg_aa = getenv("LVGL_TEST_NVG_ANTIALIAS");
+--- a/src/draw/nanovg/lv_draw_nanovg_private.h
++++ b/src/draw/nanovg/lv_draw_nanovg_private.h
+@@ -72,6 +72,8 @@
+ 
+     lv_cache_t * letter_cache;
+     void * glyph_atlas;
++    /* Non-owning references, valid only while letter_pending pins them. */
++    void * pending_glyph[128];
+     struct _lv_pending_t * letter_pending;
+ 
+     lv_cache_t * fbo_cache;
+--- a/src/draw/nanovg/lv_nanovg_utils.c
++++ b/src/draw/nanovg/lv_nanovg_utils.c
+@@ -264,6 +264,7 @@
+ 
+     lv_pending_remove_all(u->image_pending);
+     lv_pending_remove_all(u->image_uncached_pending);
++    lv_memzero(u->pending_glyph, sizeof(u->pending_glyph));
+     lv_pending_remove_all(u->letter_pending);
+     u->is_started = false;
+ 
+--- a/src/draw/lv_draw_label.c
++++ b/src/draw/lv_draw_label.c
+@@ -681,7 +681,8 @@
+ 
+     if(g.resolved_font) {
+         lv_draw_buf_t * draw_buf = NULL;
+-        if(LV_FONT_GLYPH_FORMAT_NONE < g.format && g.format < LV_FONT_GLYPH_FORMAT_IMAGE) {
++        if(LV_FONT_GLYPH_FORMAT_NONE < g.format && g.format < LV_FONT_GLYPH_FORMAT_IMAGE &&
++           !(t->draw_unit && t->draw_unit->owns_glyph_buffer && g.format <= LV_FONT_GLYPH_FORMAT_A8)) {
+             /*Only check draw buf for bitmap glyph*/
+             draw_buf = lv_draw_buf_reshape(dsc->_draw_buf, 0, g.box_w, g.box_h, LV_STRIDE_AUTO);
+             if(draw_buf == NULL) {
+--- a/src/draw/lv_draw_private.h
++++ b/src/draw/lv_draw_private.h
+@@ -174,6 +174,9 @@
+      * @param event pointer to the event descriptor
+      */
+     void (*event_cb)(lv_event_t * event);
++
++    /* Unit provides its own scratch buffer for A1..A8 glyphs. */
++    bool owns_glyph_buffer;
+ };
+ 
+ typedef struct {
+@@ -187,6 +190,10 @@
+ #endif
+     lv_mutex_t circle_cache_mutex;
+     bool task_running;
++#if LV_USE_OS == LV_OS_NONE
++    /* At most one already cleaned allocation per descriptor type. */
++    lv_draw_task_t * recycled[16];
++#endif
+ } lv_draw_global_info_t;
+ 
+ /**********************
+--- a/src/draw/lv_draw.c
++++ b/src/draw/lv_draw.c
+@@ -68,6 +68,12 @@
+         lv_free(cur_unit);
+     }
+     _draw_info.unit_head = NULL;
++#if LV_USE_OS == LV_OS_NONE
++    for(unsigned i = 0; i < sizeof(_draw_info.recycled) / sizeof(_draw_info.recycled[0]); i++) {
++        lv_free(_draw_info.recycled[i]);
++        _draw_info.recycled[i] = NULL;
++    }
++#endif
+ #if LV_USE_OS
+     lv_thread_sync_delete(&_draw_info.sync);
+ #endif
+@@ -95,7 +101,16 @@
+     LV_PROFILER_DRAW_BEGIN;
+     size_t dsc_size = get_draw_dsc_size(type);
+     LV_ASSERT_FORMAT_MSG(dsc_size > 0, "Draw task size is 0 for type %d", type);
+-    lv_draw_task_t * new_task = lv_malloc_zeroed(LV_ALIGN_UP(sizeof(lv_draw_task_t), 8) + dsc_size);
++    size_t bytes = LV_ALIGN_UP(sizeof(lv_draw_task_t), 8) + dsc_size;
++    lv_draw_task_t * new_task = NULL;
++#if LV_USE_OS == LV_OS_NONE
++    if((unsigned)type < sizeof(_draw_info.recycled) / sizeof(_draw_info.recycled[0])) {
++        new_task = _draw_info.recycled[type];
++        _draw_info.recycled[type] = NULL;
++    }
++#endif
++    if(new_task) lv_memzero(new_task, bytes);
++    else new_task = lv_malloc_zeroed(bytes);
+     LV_ASSERT_MALLOC(new_task);
+     new_task->area = *coords;
+     new_task->_real_area = *coords;
+@@ -805,6 +820,13 @@
+         draw_label_dsc->text = NULL;
+     }
+ 
++#if LV_USE_OS == LV_OS_NONE
++    if((unsigned)t->type < sizeof(_draw_info.recycled) / sizeof(_draw_info.recycled[0]) && !_draw_info.recycled[t->type]) {
++        _draw_info.recycled[t->type] = t;
++        LV_PROFILER_DRAW_END;
++        return;
++    }
++#endif
+     lv_free(t);
+     LV_PROFILER_DRAW_END;
+ }

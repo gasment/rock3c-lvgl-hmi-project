@@ -1,0 +1,30 @@
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -395,4 +395,26 @@
+-    for(int32_t y = 0; y < h; y++) {
++    /* Avoid synchronizing the GPU per scanline on tightly packed BGRA layers. */
++    uint32_t row_bytes = (uint32_t)w * 4u;
++    uint8_t * scratch = NULL;
++    if(format == GL_BGRA && h > 1 && w > 0 && draw_buf->header.stride == row_bytes) {
++        GLint alignment = 4;
++        glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
++        if(alignment > 0 && row_bytes % alignment == 0) scratch = lv_malloc(row_bytes);
++    }
++    if(scratch) {
++        uint8_t * pixels = lv_draw_buf_goto_xy(draw_buf, 0, 0);
++        LV_PROFILER_DRAW_BEGIN_TAG("glReadPixels");
++        glReadPixels(0, 0, w, h, format, type, pixels);
++        LV_PROFILER_DRAW_END_TAG("glReadPixels");
++        for(int32_t y = 0; y < h / 2; y++) {
++            uint8_t * top = pixels + (size_t)y * row_bytes;
++            uint8_t * bottom = pixels + (size_t)(h - y - 1) * row_bytes;
++            memcpy(scratch, top, row_bytes);
++            memcpy(top, bottom, row_bytes);
++            memcpy(bottom, scratch, row_bytes);
++        }
++        lv_free(scratch);
++    }
++    else for(int32_t y = 0; y < h; y++) {
+         /* Reverse Y coordinate */
+         void * row = lv_draw_buf_goto_xy(draw_buf, 0, h - 1 - y);
+         LV_PROFILER_DRAW_BEGIN_TAG("glReadPixels");

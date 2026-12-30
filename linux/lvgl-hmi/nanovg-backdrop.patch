@@ -1,0 +1,127 @@
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ #include "corners.h"
++#include "backdrop_cache.h"
+ #include "lv_refr_private.h"
+ #include "lv_obj_draw_private.h"
+ #include "../misc/lv_area_private.h"
+@@ -1103,6 +1104,14 @@
+         lv_draw_buf_clear_ex(layer->draw_buf, &clear_area, layer);
+     }
+ 
++    /* A cached full-screen backdrop covers all older siblings and screens. */
++    lv_obj_t * frozen = hmi_backdrop_cover(disp_refr, layer);
++    if(frozen) {
++        refr_obj_and_children(layer, frozen);
++        refr_obj_and_children(layer, lv_display_get_layer_sys(disp_refr));
++        LV_PROFILER_REFR_END;
++        return;
++    }
+     lv_obj_t * top_act_scr = NULL;
+     lv_obj_t * top_prev_scr = NULL;
+ 
+--- a/src/draw/nanovg/lv_draw_nanovg_blur.c
++++ b/src/draw/nanovg/lv_draw_nanovg_blur.c
+@@ -17,6 +17,7 @@
+ #include "lv_nanovg_utils.h"
+ #include "lv_nanovg_fbo_cache.h"
+ #include "../../libs/nanovg/nanovg_gl_utils.h"
++#include "backdrop_cache.h"
+ 
+ /*********************
+  *      DEFINES
+@@ -42,6 +43,7 @@
+ {
+     LV_ASSERT_NULL(u);
+     u->blur_state = nvgluCreateBlurState();
++    hmi_backdrop_init(u);
+     if(u->blur_state == NULL) {
+         LV_LOG_WARN("nanovg blur: failed to create blur state (FBO not supported?)");
+     }
+@@ -50,6 +52,7 @@
+ void lv_draw_nanovg_blur_deinit(lv_draw_nanovg_unit_t * u)
+ {
+     LV_ASSERT_NULL(u);
++    hmi_backdrop_destroy();
+     if(u->blur_state) {
+         nvgluDeleteBlurState(u->blur_state, u->vg);
+         u->blur_state = NULL;
+@@ -78,6 +81,11 @@
+         return;
+     }
+ 
++    if(hmi_backdrop_draw(t, dsc, coords)) {
++        LV_PROFILER_DRAW_END;
++        return;
++    }
++
+     /* Clip the blur area to clip_area and layer extent */
+     lv_area_t clip;
+     if(!lv_area_intersect(&clip, coords, &t->clip_area)) {
+@@ -134,7 +142,7 @@
+     }
+ 
+     /* Call the NanoVG blur utility */
+-    int ret = nvgluBlurRegion(state, u->vg, src_fb, rel_x, gl_y, blur_w, blur_h, &params);
++    int ret = nvgluBlurRegion(state, u->vg, src_fb, rel_x, gl_y, blur_w, blur_h, &params, NULL);
+     if(ret != 0) {
+         LV_LOG_WARN("nanovg blur: nvgluBlurRegion failed (ret=%d)", ret);
+     }
+--- a/src/libs/nanovg/nanovg_gl_utils.h
++++ b/src/libs/nanovg/nanovg_gl_utils.h
+@@ -68,7 +68,7 @@
+ // Returns 0 on success, -1 on failure.
+ int nvgluBlurRegion(NVGLUblurState * state, NVGcontext * ctx, NVGLUframebuffer * fb,
+                     int x, int y, int w, int h,
+-                    const NVGLUblurParams * params);
++                    const NVGLUblurParams * params, NVGLUframebuffer * output);
+ 
+ #endif // NANOVG_GL_UTILS_H
+ 
+@@ -102,6 +102,10 @@
+     lv_memzero(fb, sizeof(NVGLUframebuffer));
+ 
+     fb->image = nvgCreateImage(ctx, w, h, imageFlags | NVG_IMAGE_FLIPY | NVG_IMAGE_PREMULTIPLIED, format, NULL);
++    if(fb->image <= 0) {
++        lv_free(fb);
++        return NULL;
++    }
+ 
+ #if defined NANOVG_GL2
+     fb->texture = nvglImageHandleGL2(ctx, fb->image);
+@@ -524,7 +528,7 @@
+ 
+ int nvgluBlurRegion(NVGLUblurState * state, NVGcontext * ctx, NVGLUframebuffer * fb,
+                     int x, int y, int w, int h,
+-                    const NVGLUblurParams * params)
++                    const NVGLUblurParams * params, NVGLUframebuffer * output)
+ {
+ #ifdef NANOVG_FBO_VALID
+     if(!state || !ctx || !params || w <= 0 || h <= 0) return -1;
+@@ -538,7 +542,9 @@
+     if(!state->scratch_fb) return -1;
+ 
+     int is_root = (fb == NULL);
+-    if(is_root) {
++    // Offscreen warmup uses the same input/output FBO. Reserve the screen
++    // capture texture too, without reading any pixels from the screen.
++    if(is_root || (fb == output && output != NULL)) {
+         nvglu__ensure_capture(state, w, h);
+         if(!state->capture_tex) return -1;
+     }
+@@ -655,7 +661,11 @@
+     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+ 
+     // Pass 2: scratch -> dst (vertical)
+-    if(is_root) {
++    // HMI: optionally retain the filtered image before tint and modal content.
++    if(output) {
++        nvgluBindFramebuffer(output);
++    }
++    else if(is_root) {
+         nvgluBindFramebuffer(NULL);
+     }
+     else {

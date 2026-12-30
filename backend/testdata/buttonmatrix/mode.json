@@ -1,0 +1,12 @@
+{
+  "version": 4,
+  "css": ":root { --accent: #2563eb; --last-key: none; }",
+  "children": [
+    {
+      "uid": "mx0",
+      "id": "mx0",
+      "type": "buttonmatrix",
+      "yaml": "name: 模式选择\nwidth: 420\nheight: 156\nshow_container: true\none_checked: true\nselected_button: auto_mode\nhold_trigger_time: 500\nstyle:\n  padding: 8px\n  row-gap: 6px\n  column-gap: 8px\n  background-color: '#101826'\ntap_action:\n  action: set_css_variable\n  variable: --last-key\n  value: '[[[ return trigger.button.id; ]]]'\nrows:\n  - - id: auto_mode\n      styles:\n        container:\n          default: {background-color: '#263549', border-radius: 8px}\n          pressed: {background-color: '#475569'}\n          checked: {background-color: var(--accent)}\n          checked_pressed: {background-color: '#1d4ed8'}\n        text:\n          default: {color: '#ffffff'}\n          disabled: {color: '#94a3b8'}\n      text: 自动\n      checkable: true\n      checked: true\n    - id: manual_mode\n      styles:\n        container:\n          default: {background-color: '#263549', border-radius: 8px}\n          pressed: {background-color: '#475569'}\n          checked: {background-color: var(--accent)}\n          checked_pressed: {background-color: '#1d4ed8'}\n        text:\n          default: {color: '#ffffff'}\n          disabled: {color: '#94a3b8'}\n      text: 手动\n      checkable: true\n      hold_action:\n        action: set_css_variable\n        variable: --last-key\n        value: manual_hold\n  - - id: current\n      styles:\n        container:\n          default: {background-color: '#263549', border-radius: 8px}\n          pressed: {background-color: '#475569'}\n          checked: {background-color: var(--accent)}\n          checked_pressed: {background-color: '#1d4ed8'}\n        text:\n          default: {color: '#ffffff'}\n          disabled: {color: '#94a3b8'}\n      text: {entity: panel.theme_current}\n      width: 2\n      disabled: true\n    - id: info\n      styles:\n        container:\n          default: {background-color: '#263549', border-radius: 8px}\n          pressed: {background-color: '#475569'}\n          checked: {background-color: var(--accent)}\n          checked_pressed: {background-color: '#1d4ed8'}\n        text:\n          default: {color: '#ffffff'}\n          disabled: {color: '#94a3b8'}\n      text: 提示\n      popover: true\n      no_repeat: true"
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+--- a/src/libs/nanovg/nanovg.h
++++ b/src/libs/nanovg/nanovg.h
+@@ -56,6 +56,8 @@
+      * recolor.rgb is the target color, recolor.a is the recolor opacity
+      * (0 = disabled, 1 = full replace). Only applied to image paints. */
+     NVGcolor recolor;
++    int previous;
++    float progress;
+ };
+ typedef struct NVGpaint NVGpaint;
+ 
+--- a/src/draw/nanovg/lv_draw_nanovg_image.c
++++ b/src/draw/nanovg/lv_draw_nanovg_image.c
+@@ -167,6 +167,10 @@
+     NVGpaint paint = nvgImagePattern(u->vg, img_ofs_x, img_ofs_y, tex_w, tex_h, 0, image_handle,
+                                      dsc->opa / (float)LV_OPA_COVER);
+     apply_recolor(&paint, dsc);
++    if(dsc->base.id1 == 0x534d4958u && dsc->base.user_data) {
++        paint.previous = lv_nanovg_image_cache_get_handle(u, dsc->base.user_data, 0, NULL);
++        paint.progress = dsc->base.id2 / 256.0f;
++    }
+     if(shaped && dsc->base.id1 == 0x31544f4dU && dsc->base.id2 == 0x484d4921U)
+         paint.recolor.ch.a = -1.0f; /* Transparent outside the transformed layer. */
+ 
+--- a/src/libs/nanovg/nanovg_gl.h
++++ b/src/libs/nanovg/nanovg_gl.h
+@@ -119,7 +119,7 @@
+ 
+ enum GLNVGuniformLoc {
+     GLNVG_LOC_VIEWSIZE,
+-    GLNVG_LOC_TEX,
++    GLNVG_LOC_TEX, GLNVG_LOC_PREV, GLNVG_LOC_PROGRESS,
+     GLNVG_LOC_FRAG,
+     GLNVG_MAX_LOCS
+ };
+@@ -132,10 +132,11 @@
+     NSVG_SHADER_ROUND,
+     NSVG_SHADER_ALPHA,
+     NSVG_SHADER_SOLID,
+-    NSVG_SHADER_PREMUL
++    NSVG_SHADER_PREMUL,
++    NSVG_SHADER_BLENDIMG
+ };
+ 
+-#define GLNVG_SHADER_COUNT 8
++#define GLNVG_SHADER_COUNT 9
+ 
+ #if NANOVG_GL_USE_UNIFORMBUFFER
+ enum GLNVGuniformBindings {
+@@ -185,7 +186,8 @@
+     int triangleOffset;
+     int triangleCount;
+     int uniformOffset;
+-    int shaderType;
++    int shaderType, previous;
++    float progress;
+     NVGscissor batchClip;
+     GLNVGblend blendFunc;
+ };
+@@ -518,6 +520,8 @@
+ static void glnvg__getUniforms(GLNVGshader * shader)
+ {
+     shader->loc[GLNVG_LOC_VIEWSIZE] = glGetUniformLocation(shader->prog, "viewSize");
++    shader->loc[GLNVG_LOC_PREV] = glGetUniformLocation(shader->prog, "previous");
++    shader->loc[GLNVG_LOC_PROGRESS] = glGetUniformLocation(shader->prog, "progress");
+     shader->loc[GLNVG_LOC_TEX] = glGetUniformLocation(shader->prog, "tex");
+ 
+ #if NANOVG_GL_USE_UNIFORMBUFFER
+@@ -596,7 +600,7 @@
+         "	varying vec2 ftcoord;\n"
+         "	varying vec2 fpos;\n"
+         "	varying vec2 v_scissorPos;\n"
+-        "#if (SHADER_TYPE == 1 || SHADER_TYPE == 7) && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
++        "#if (SHADER_TYPE == 1 || SHADER_TYPE == 7 || SHADER_TYPE == 8) && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+         "varying highp vec2 v_paintPos;\n"
+         "#else\n"
+         "varying vec2 v_paintPos;\n"
+@@ -643,7 +647,7 @@
+         "	#if SHADER_TYPE != 2\n" // Not SIMPLE
+         "		v_scissorPos = (scissorMat * vec3(vertex, 1.0)).xy;\n"
+         "	#endif\n"
+-        "	#if SHADER_TYPE == 0 || SHADER_TYPE == 1 || SHADER_TYPE == 7\n" // FILLGRAD or FILLIMG
++        "	#if SHADER_TYPE == 0 || SHADER_TYPE == 1 || SHADER_TYPE == 7 || SHADER_TYPE == 8\n" // FILLGRAD or FILLIMG
+         "		v_paintPos = (paintMat * vec3(vertex, 1.0)).xy;\n"
+         "#if SHADER_TYPE == 7\n"
+         "#ifdef USE_UNIFORMBUFFER\n"
+@@ -696,11 +700,15 @@
+         "	varying vec2 ftcoord;\n"
+         "	varying vec2 fpos;\n"
+         "	varying vec2 v_scissorPos;\n"
+-        "#if (SHADER_TYPE == 1 || SHADER_TYPE == 7) && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
++        "#if (SHADER_TYPE == 1 || SHADER_TYPE == 7 || SHADER_TYPE == 8) && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+         "varying highp vec2 v_paintPos;\n"
+         "#else\n"
+         "varying vec2 v_paintPos;\n"
+         "#endif\n"
++        "#endif\n"
++        "#if SHADER_TYPE == 8\n"
++        "uniform sampler2D previous;\n"
++        "uniform float progress;\n"
+         "#endif\n"
+         "#ifndef USE_UNIFORMBUFFER\n"
+         "	#define scissorMat mat3(frag[0].xyz, frag[1].xyz, frag[2].xyz)\n"
+@@ -779,7 +787,7 @@
+         "		// Combine alpha\n"
+         "		color *= strokeAlpha * scissor;\n"
+         "		result = color;\n"
+-        "	#elif SHADER_TYPE == 1\n"     // Image
++        "	#elif SHADER_TYPE == 1 || SHADER_TYPE == 8\n"     // Image
+         "		// Calculate color fron texture\n"
+         "#if defined(GL_FRAGMENT_PRECISION_HIGH)\n"
+         "        highp vec2 pt = v_paintPos / extent;\n"
+@@ -796,6 +804,14 @@
+         "		else if (texType == 3) color.rgb = color.bgr;"  // BGR -> RGB swizzle (premultiplied)
+         "		else if (texType == 4) color = vec4(color.bgr, 1.0);"  // BGRX -> RGB with alpha=1
+         "		else if (texType == 5) color = vec4(color.bgr*color.a, color.a);"  // BGR swizzle + premultiply
++        "\n#if SHADER_TYPE == 8\n"
++        "#ifdef NANOVG_GL3\n"
++        "vec4 oldPixel = texture(previous, pt);\n"
++        "#else\n"
++        "vec4 oldPixel = texture2D(previous, pt);\n"
++        "#endif\n"
++        "color = mix(vec4(oldPixel.bgr*oldPixel.a, oldPixel.a), color, progress);\n"
++        "#endif\n"
+         // Negative recolor alpha marks a transformed HMI texture. Keep the
+         // uncovered region transparent rather than repeating its edge texels.
+         "		if (recolor.a < 0.0 && (min(pt.x,pt.y) < 0.0 || max(pt.x,pt.y) > 1.0)) color = vec4(0.0);\n"
+@@ -1233,6 +1249,18 @@
+     gl->view[1] = height;
+ }
+ 
++static void glnvg__previous(GLNVGcontext * gl, GLNVGcall * call)
++{
++    if(call->shaderType != NSVG_SHADER_BLENDIMG) return;
++    GLNVGtexture * old = glnvg__findTexture(gl, call->previous);
++    GLNVGshader * shader = &gl->shaders[call->shaderType];
++    glActiveTexture(GL_TEXTURE1);
++    glBindTexture(GL_TEXTURE_2D, old ? old->tex : 0);
++    glActiveTexture(GL_TEXTURE0);
++    glUniform1i(shader->loc[GLNVG_LOC_PREV], 1);
++    glUniform1f(shader->loc[GLNVG_LOC_PROGRESS], old ? call->progress : 1.0f);
++}
++
+ static void glnvg__fill(GLNVGcontext * gl, GLNVGcall * call)
+ {
+     LV_PROFILER_DRAW_BEGIN;
+@@ -1260,6 +1288,7 @@
+     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+ 
+     glnvg__setUniforms(gl, call->uniformOffset + gl->fragSize, call->image, call->shaderType);
++    glnvg__previous(gl, call);
+     glnvg__checkError(gl, "fill fill");
+ 
+     if(gl->flags & NVG_ANTIALIAS) {
+@@ -1286,6 +1315,7 @@
+     int i, npaths = call->pathCount;
+ 
+     glnvg__setUniforms(gl, call->uniformOffset, call->image, call->shaderType);
++    glnvg__previous(gl, call);
+     glnvg__checkError(gl, "convex fill");
+ 
+     for(i = 0; i < npaths; i++) {
+@@ -1714,6 +1744,11 @@
+     if(paint->image != 0) {
+         call->shaderType = frag->s.texType == 0 && paint->recolor.ch.a == 0.0f ?
+                            NSVG_SHADER_PREMUL : NSVG_SHADER_FILLIMG;
++        if(paint->previous > 0) {
++            call->shaderType = NSVG_SHADER_BLENDIMG;
++            call->previous = paint->previous;
++            call->progress = paint->progress;
++        }
+     }
+     else {
+         call->shaderType = !lv_memcmp(&paint->innerColor, &paint->outerColor, sizeof(NVGcolor)) ?

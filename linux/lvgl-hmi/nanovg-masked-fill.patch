@@ -1,0 +1,215 @@
+--- a/src/draw/lv_draw_private.h
++++ b/src/draw/lv_draw_private.h
+@@ -207,6 +207,11 @@
+  */
+ void lv_draw_cleanup_task(lv_draw_task_t * t);
+ 
++#if LV_USE_DRAW_NANOVG && LV_USE_OS == LV_OS_NONE && LV_DRAW_TRANSFORM_USE_MATRIX
++bool lv_nanovg_defer_mask_input(lv_layer_t * layer, lv_draw_task_t * task);
++bool lv_nanovg_fold_masked_fill(lv_layer_t * parent, const lv_draw_image_dsc_t * dsc, const lv_area_t * coords);
++#endif
++
+ /**********************
+  *      MACROS
+  **********************/
+--- a/src/draw/lv_draw.c
++++ b/src/draw/lv_draw.c
+@@ -191,6 +191,12 @@
+                 t->state = LV_DRAW_TASK_STATE_FAILED;
+             }
+         }
++#if LV_USE_DRAW_NANOVG && LV_USE_OS == LV_OS_NONE && LV_DRAW_TRANSFORM_USE_MATRIX
++        /* Leave the bounded prefix on the normal queue. An intervening dispatch,
++         * extra task or nontrivial composite uses the ordinary FBO path. */
++        if(info->unit_cnt == 1 && lv_nanovg_defer_mask_input(layer, t)) lv_draw_dispatch_request();
++        else
++#endif
+         lv_draw_dispatch();
+     }
+     else {
+--- a/src/draw/lv_draw_image.c
++++ b/src/draw/lv_draw_image.c
+@@ -73,6 +73,10 @@
+         /* NOT draw if scale is negative or zero */
+         return;
+     }
++
++#if LV_USE_DRAW_NANOVG && LV_USE_OS == LV_OS_NONE && LV_DRAW_TRANSFORM_USE_MATRIX
++    if(lv_nanovg_fold_masked_fill(layer, dsc, coords)) return;
++#endif
+ 
+     LV_PROFILER_DRAW_BEGIN;
+ 
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -8,6 +8,7 @@
+  *********************/
+ 
+ #include "corners.h"
++#include <math.h>
+ #include "lv_draw_nanovg.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -94,6 +95,77 @@
+  **********************/
+ 
+ static lv_draw_nanovg_unit_t * g_unit;
++
++#if LV_USE_DRAW_NANOVG && LV_USE_OS == LV_OS_NONE && LV_DRAW_TRANSFORM_USE_MATRIX
++/* Integer translation and quarter turns keep the scissor on pixel boundaries. */
++static bool pixel_aligned(const lv_matrix_t * m)
++{
++    float a = m->m[0][0], b = m->m[0][1], x = m->m[0][2], y = m->m[1][2];
++    return ((a == 0 && (b == 1 || b == -1)) || (b == 0 && (a == 1 || a == -1))) &&
++           m->m[1][0] == -b && m->m[1][1] == a && m->m[2][0] == 0 && m->m[2][1] == 0 &&
++           m->m[2][2] == 1 && floorf(x) == x && floorf(y) == y;
++}
++
++/* Only combine an untouched, fully covered ARGB surface and a single
++ * inside mask. Preserve task order, draw events and all other composites. */
++bool lv_nanovg_defer_mask_input(lv_layer_t * layer, lv_draw_task_t * task)
++{
++    if(!g_unit || !layer->parent || !pixel_aligned(&layer->parent->matrix) || layer->draw_buf || layer->user_data ||
++       layer->color_format != LV_COLOR_FORMAT_ARGB8888 || layer->all_tasks_added) return false;
++
++    lv_draw_task_t * first = layer->draw_task_head;
++    if(!first || first->type != LV_DRAW_TASK_TYPE_FILL || first->state != LV_DRAW_TASK_STATE_WAITING ||
++       first->opa != LV_OPA_COVER || !lv_matrix_is_identity(&first->matrix) ||
++       !lv_area_is_equal(&first->area, &layer->buf_area) ||
++       !lv_area_is_equal(&first->clip_area, &layer->buf_area)) return false;
++    const lv_draw_fill_dsc_t * fill = first->draw_dsc;
++    float radii[4];
++    if(fill->radius || fill->opa != LV_OPA_COVER || fill->grad.dir != LV_GRAD_DIR_NONE ||
++       fill->base.drop_shadow_opa || (fill->base.obj &&
++       (lv_obj_is_send_draw_task_events(fill->base.obj) || hmi_radii(fill->base.obj, radii)))) return false;
++
++    if(!first->next) return task == first;
++    if(first->next != task || task->next || task->type != LV_DRAW_TASK_TYPE_MASK_RECTANGLE ||
++       task->state != LV_DRAW_TASK_STATE_WAITING || task->opa != LV_OPA_COVER ||
++       !lv_matrix_is_identity(&task->matrix) || !lv_area_is_equal(&task->clip_area, &layer->buf_area)) return false;
++    const lv_draw_mask_rect_dsc_t * mask = task->draw_dsc;
++    return !mask->base.obj && !mask->keep_outside && mask->radius > 0 &&
++           lv_area_is_in(&layer->buf_area, &mask->area, 0);
++}
++
++bool lv_nanovg_fold_masked_fill(lv_layer_t * parent, const lv_draw_image_dsc_t * dsc, const lv_area_t * coords)
++{
++    lv_layer_t * src = (lv_layer_t *)dsc->src;
++    if(!src || parent->opa != LV_OPA_COVER || src->parent != parent || !src->draw_task_head || !src->draw_task_head->next ||
++       lv_draw_get_unit_count() != 1 || !lv_area_is_equal(coords, &src->buf_area) ||
++       !lv_nanovg_defer_mask_input(src, src->draw_task_head->next)) return false;
++
++    /* A plain 1:1 composite only. Reject tint, transforms, opacity, masks,
++     * callbacks and future descriptor extensions unless left at defaults. */
++    lv_draw_image_dsc_t plain;
++    lv_draw_image_dsc_init(&plain);
++    plain.src = src;
++    if(memcmp(dsc, &plain, sizeof(plain)) != 0) return false;
++
++    /* (solid rectangle intersect rounded mask) is a single rounded fill
++     * scissored to the original rectangle. Transfer no child-owned pointers. */
++    lv_draw_fill_dsc_t fill;
++    lv_draw_fill_dsc_init(&fill);
++    fill.color = ((lv_draw_fill_dsc_t *)src->draw_task_head->draw_dsc)->color;
++    const lv_draw_mask_rect_dsc_t * mask = src->draw_task_head->next->draw_dsc;
++    fill.radius = mask->radius;
++    lv_area_t area = mask->area;
++    lv_area_t saved = parent->_clip_area, clip;
++    bool visible = lv_area_intersect(&clip, &saved, coords);
++    lv_draw_layer_delete(src);
++    if(visible) {
++        parent->_clip_area = clip;
++        lv_draw_fill(parent, &fill, &area);
++        parent->_clip_area = saved;
++    }
++    return true;
++}
++#endif
+ static lv_draw_buf_handlers_t gpu_draw_buf_handlers;
+ 
+ /**********************
+@@ -245,6 +317,27 @@
+     }
+ }
+ 
++static bool acquire_layer_target(lv_draw_nanovg_unit_t * u, lv_layer_t * layer)
++{
++    /* The internal rendering uses RGBA format, which is switched to LVGL BGRA format during readback. */
++    /* The visible portion of a translated layer changes every frame.
++     * Reuse power-of-two width buckets for large offscreen targets.
++     * Keep the viewport and scissor at the exact logical dimensions. */
++    int w = lv_area_get_width(&layer->buf_area);
++    int h = lv_area_get_height(&layer->buf_area);
++    if(layer->parent && !layer->parent->parent && h >= 128 && h <= 1280 && w >= 128 && w <= 1280) {
++        w = w <= 320 ? 320 : w <= 640 ? 640 : 1280;
++    }
++    lv_cache_entry_t * entry = lv_nanovg_fbo_cache_get(u, w, h, 0, NVG_TEXTURE_RGBA);
++    layer->user_data = entry;
++    return entry != NULL;
++}
++
++static bool ensure_layer_target(lv_draw_nanovg_unit_t * u, lv_layer_t * layer)
++{
++    return !layer->parent || layer->user_data || acquire_layer_target(u, layer);
++}
++
+ static void bind_layer_framebuffer(lv_layer_t * layer)
+ {
+     if(!layer->user_data) {
+@@ -286,6 +379,10 @@
+ 
+     lv_nanovg_end_frame(g_unit);
+ 
++    if(!ensure_layer_target(g_unit, layer)) {
++        LV_PROFILER_DRAW_END;
++        return;
++    }
+     bind_layer_framebuffer(layer);
+     g_unit->current_layer = NULL;
+ 
+@@ -462,6 +559,12 @@
+          * get rerouted to the new FBO when nvgEndFrame is eventually
+          * called (and the previous layer ends up missing them). */
+         lv_nanovg_end_frame(u);
++        /* A failed allocation must never redirect child draws to the display. */
++        if(!ensure_layer_target(u, layer)) {
++            t->state = LV_DRAW_TASK_STATE_FAILED;
++            lv_draw_dispatch_request();
++            return 1;
++        }
+         on_layer_changed(layer);
+         u->current_layer = layer;
+     }
+@@ -559,17 +662,12 @@
+             lv_nanovg_clean_up(u);
+             break;
+         case LV_EVENT_CHILD_CREATED: {
+-                /* The internal rendering uses RGBA format, which is switched to LVGL BGRA format during readback. */
+-                /* The visible portion of a translated layer changes every frame.
+-                 * Reuse power-of-two width buckets for large offscreen targets.
+-                 * Keep the viewport and scissor at the exact logical dimensions. */
+-                int w = lv_area_get_width(&layer->buf_area);
+-                int h = lv_area_get_height(&layer->buf_area);
+-                if(layer->parent && !layer->parent->parent && h >= 128 && h <= 1280 && w >= 128 && w <= 1280) {
+-                    w = w <= 320 ? 320 : w <= 640 ? 640 : 1280;
+-                }
+-                lv_cache_entry_t * entry = lv_nanovg_fbo_cache_get(u, w, h, 0, NVG_TEXTURE_RGBA);
+-                layer->user_data = entry;
++#if LV_USE_DRAW_NANOVG && LV_USE_OS == LV_OS_NONE && LV_DRAW_TRANSFORM_USE_MATRIX
++                /* A child can disappear at composition without ever touching the GPU. */
++                if(layer->parent && layer->color_format == LV_COLOR_FORMAT_ARGB8888 &&
++                   lv_draw_get_unit_count() == 1) break;
++#endif
++                acquire_layer_target(u, layer);
+             }
+             break;
+         case LV_EVENT_CHILD_DELETED: {
+@@ -589,7 +687,7 @@
+             }
+             break;
+         case LV_EVENT_SCREEN_LOAD_START:
+-            on_layer_readback(u, layer);
++            if(ensure_layer_target(u, layer)) on_layer_readback(u, layer);
+             break;
+         case LV_EVENT_INVALIDATE_AREA:
+             lv_nanovg_image_cache_drop(u, lv_event_get_param(e));

@@ -1,0 +1,79 @@
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -321,12 +321,14 @@
+ {
+     /* The internal rendering uses RGBA format, which is switched to LVGL BGRA format during readback. */
+     /* The visible portion of a translated layer changes every frame.
+-     * Reuse power-of-two width buckets for large offscreen targets.
++     * Pool both axes for large offscreen targets.
+      * Keep the viewport and scissor at the exact logical dimensions. */
+     int w = lv_area_get_width(&layer->buf_area);
+     int h = lv_area_get_height(&layer->buf_area);
+     if(layer->parent && !layer->parent->parent && h >= 128 && h <= 1280 && w >= 128 && w <= 1280) {
+         w = w <= 320 ? 320 : w <= 640 ? 640 : 1280;
++        /* Bound extra height to 63 rows per cache slot. */
++        h = (h + 63) & ~63;
+     }
+     lv_cache_entry_t * entry = lv_nanovg_fbo_cache_get(u, w, h, 0, NVG_TEXTURE_RGBA);
+     layer->user_data = entry;
+--- a/src/draw/nanovg/lv_draw_nanovg_image.c
++++ b/src/draw/nanovg/lv_draw_nanovg_image.c
+@@ -157,11 +157,14 @@
+     /* Keep one pixel per texel when a child layer occupies a subrect of a
+      * pooled texture. The path above still clips to its logical extent. */
+     int tex_w = img_w;
++    int tex_h = img_h;
+     if(t->type == LV_DRAW_TASK_TYPE_LAYER) {
+-        int tex_h;
+         nvgImageSize(u->vg, image_handle, &tex_w, &tex_h);
+-    }
+-    NVGpaint paint = nvgImagePattern(u->vg, img_ofs_x, img_ofs_y, tex_w, img_h, 0, image_handle,
++        /* The viewport starts at GL (0,0). NVG_IMAGE_FLIPY flips the whole
++         * texture, so move the unused rows above the logical rectangle. */
++        img_ofs_y -= tex_h - (int)img_h;
++    }
++    NVGpaint paint = nvgImagePattern(u->vg, img_ofs_x, img_ofs_y, tex_w, tex_h, 0, image_handle,
+                                      dsc->opa / (float)LV_OPA_COVER);
+     apply_recolor(&paint, dsc);
+     if(shaped && dsc->base.id1 == 0x31544f4dU && dsc->base.id2 == 0x484d4921U)
+--- a/src/libs/nanovg/nanovg_gl.h
++++ b/src/libs/nanovg/nanovg_gl.h
+@@ -594,7 +594,11 @@
+         "	varying vec2 ftcoord;\n"
+         "	varying vec2 fpos;\n"
+         "	varying vec2 v_scissorPos;\n"
+-        "	varying vec2 v_paintPos;\n"
++        "#if SHADER_TYPE == 1 && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
++        "varying highp vec2 v_paintPos;\n"
++        "#else\n"
++        "varying vec2 v_paintPos;\n"
++        "#endif\n"
+         "#endif\n"
+         "#ifdef NANOVG_GL3\n"
+         "#ifdef USE_UNIFORMBUFFER\n"
+@@ -683,7 +687,11 @@
+         "	varying vec2 ftcoord;\n"
+         "	varying vec2 fpos;\n"
+         "	varying vec2 v_scissorPos;\n"
+-        "	varying vec2 v_paintPos;\n"
++        "#if SHADER_TYPE == 1 && defined(GL_FRAGMENT_PRECISION_HIGH)\n"
++        "varying highp vec2 v_paintPos;\n"
++        "#else\n"
++        "varying vec2 v_paintPos;\n"
++        "#endif\n"
+         "#endif\n"
+         "#ifndef USE_UNIFORMBUFFER\n"
+         "	#define scissorMat mat3(frag[0].xyz, frag[1].xyz, frag[2].xyz)\n"
+@@ -755,7 +763,11 @@
+         "		result = color;\n"
+         "	#elif SHADER_TYPE == 1\n"     // Image
+         "		// Calculate color fron texture\n"
+-        "		vec2 pt = v_paintPos / extent;\n"
++        "#if defined(GL_FRAGMENT_PRECISION_HIGH)\n"
++        "        highp vec2 pt = v_paintPos / extent;\n"
++        "#else\n"
++        "        vec2 pt = v_paintPos / extent;\n"
++        "#endif\n"
+         "#ifdef NANOVG_GL3\n"
+         "		vec4 color = texture(tex, pt);\n"
+         "#else\n"

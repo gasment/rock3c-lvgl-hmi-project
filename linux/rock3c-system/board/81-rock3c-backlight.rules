@@ -1,0 +1,2 @@
+ACTION=="add|change", SUBSYSTEM=="backlight", KERNEL=="rock3c-waveshare", RUN+="/usr/bin/chgrp video /sys%p/brightness /sys%p/bl_power /sys%p/fade_ms", RUN+="/usr/bin/chmod g+w /sys%p/brightness /sys%p/bl_power /sys%p/fade_ms"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Waveshare GT9271 (ROCK 3C)", ENV{WL_OUTPUT}="DSI-1"

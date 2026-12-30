@@ -1,0 +1,61 @@
+# 离线制作清单草案。配套 V2 Bedroom.glb，不可粘贴到布局编辑器。
+# 位置、方向用 glTF 坐标。局部偏移相对设备原点，单位米。
+schema: hmi-model/1
+source: Bedroom.glb
+root: Bedroom
+camera:
+  pivot: [0, 1.07, 0]
+  framing: fixed_sphere
+  presets:
+    reverse: {yaw: -149.89, pitch: 44.32}
+    iso: {yaw: -25.60, pitch: 52.34}
+    top: {yaw: 0, pitch: 90}
+  initial: reverse
+
+walls:
+  north: {node: Shell_N_Mesh, outward: [0, 0, -1]}
+  east:  {node: Shell_E_Mesh, outward: [1, 0, 0]}
+  south: {node: Shell_S_Mesh, outward: [0, 0, 1]}
+  west:  {node: Shell_W_Mesh, outward: [-1, 0, 0]}
+
+devices:
+  bedside:
+    node: Bedside
+    emitters:
+      - {node: Bedside_Diffusers_Mesh}
+    lights:
+      - {local: [-1.826, 1.04, -1.584], color: '#FFB462', gain: 1}
+      - {local: [0.854, 1.04, -1.584], color: '#FFB462', gain: 1}
+    anchors:
+      left:  {local: [-1.826, 0.89, -1.584]}
+      right: {local: [0.854, 0.89, -1.584]}
+  ceiling:
+    node: Ceiling
+    emitters:
+      - {node: Ceiling_Diffuser_Mesh}
+      - {node: Ceiling_Mesh, material: Brushed rim}
+    lights:
+      - {local: [0, -0.089, 0], color: '#FFDCAB', gain: 1}
+    anchors:
+      main: {local: [0, 0.042, 0]}
+  ac:
+    node: AC
+    emitters:
+      - {node: AC_Indicator_Mesh}
+    anchors:
+      main: {local: [0, 0.083, 0]}
+    effects:
+      outlet:
+        type: airflow
+        # 用下列参数重建风带。排除已有静态风带，避免出现两份。
+        replace_node: Airflow_Ribbons
+        start: [0, -0.121, -0.162]
+        control: [0, -0.240, -1.052]
+        end: [0, -0.917, -1.942]
+        across: [1, 0, 0]
+        width: [0.948, 1.44]
+        lanes: 5
+
+# 仅用于导入旧文件。新模型在 Blender 中把墙体导出为不透明。
+import_overrides:
+  opaque_walls: [north, west]

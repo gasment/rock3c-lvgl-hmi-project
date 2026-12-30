@@ -1,0 +1,18 @@
+:root { --heading: #e7effc; }
+* { box-sizing: border-box; position: absolute; }
+#canvas { width: 1280px; height: 800px; background: #0b1220; }
+#title { color: var(--heading); }
+.view { left: 40px; top: 110px; width: 1200px; height: 600px;
+  border: 1px solid #243454; border-radius: 16px; background: #111b2d; padding: 0; }
+.nav { width: 150px; height: 56px; top: 24px; border-radius: 12px;
+  color: white; background: #1b273a; border: 1px solid #33445d; }
+.nav:checked { background: #2f81f7; border: 2px solid #79b8ff; }
+.corner, .extra { width: 120px; height: 72px; border-radius: 10px; color: white; }
+.extra { background: transparent; box-shadow: 0 3px 8px 1px #305a8899; }
+.extra.second { box-shadow: 0 -2px 12px 2px #6888b088; }
+.power { width: 182px; height: 86px; }
+.row { width: 279px; height: 52px; }
+.digits { width: 24px; height: 15px; }
+.signal { width: 5px; border-radius: 2px; }
+.pill { height: 25px; border-radius: 12px; }
+.badge { width: 108px; height: 24px; border-radius: 7px; }

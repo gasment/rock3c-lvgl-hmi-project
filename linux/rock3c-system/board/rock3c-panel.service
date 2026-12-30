@@ -1,0 +1,13 @@
+[Unit]
+Description=ROCK 3C Waveshare DSI panel
+ConditionKernelCommandLine=rock3c_output=dsi
+After=systemd-udev-trigger.service
+Before=display-manager.service rock3c-touch.service
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/modprobe rock3c_panel
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

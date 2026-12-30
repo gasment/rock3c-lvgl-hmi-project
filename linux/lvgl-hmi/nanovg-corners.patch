@@ -1,0 +1,274 @@
+--- a/src/draw/nanovg/lv_draw_nanovg_fill.c
++++ b/src/draw/nanovg/lv_draw_nanovg_fill.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ 
++#include "corners.h"
+ #include "lv_draw_nanovg_private.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -51,7 +52,9 @@
+ 
+     nvgBeginPath(u->vg);
+ 
+-    lv_nanovg_path_append_rect(u->vg,
++    if(!hmi_corner_path(u->vg, dsc->base.obj, coords->x1, coords->y1,
++                        lv_area_get_width(coords), lv_area_get_height(coords), 0))
++        lv_nanovg_path_append_rect(u->vg,
+                                coords->x1, coords->y1,
+                                lv_area_get_width(coords), lv_area_get_height(coords),
+                                dsc->radius);
+--- a/src/draw/nanovg/lv_draw_nanovg_border.c
++++ b/src/draw/nanovg/lv_draw_nanovg_border.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ 
++#include "corners.h"
+ #include "lv_draw_nanovg_private.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -66,6 +67,16 @@
+     }
+ 
+     nvgBeginPath(u->vg);
++
++    /* Both the outline and the border are rings around the same border box. */
++    if(dsc->side == LV_BORDER_SIDE_FULL &&
++       hmi_corner_path(u->vg, dsc->base.obj, coords->x1, coords->y1, w, h, 0)) {
++        bool hole = hmi_corner_path(u->vg, dsc->base.obj, coords->x1, coords->y1, w, h, dsc->width);
++        lv_nanovg_fill(u->vg, hole ? NVG_CW : NVG_CCW, NVG_SOURCE_OVER,
++                       lv_nanovg_color_convert(dsc->color, dsc->opa));
++        LV_PROFILER_DRAW_END;
++        return;
++    }
+ 
+     /* outer rect */
+     lv_nanovg_path_append_rect(u->vg,
+--- a/src/draw/nanovg/lv_draw_nanovg_box_shadow.c
++++ b/src/draw/nanovg/lv_draw_nanovg_box_shadow.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ 
++#include "corners.h"
+ #include "lv_draw_nanovg_private.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -40,6 +41,12 @@
+ void lv_draw_nanovg_box_shadow(lv_draw_task_t * t, const lv_draw_box_shadow_dsc_t * dsc, const lv_area_t * coords)
+ {
+     LV_PROFILER_DRAW_BEGIN;
++
++    lv_draw_nanovg_unit_t * unit = (lv_draw_nanovg_unit_t *)t->draw_unit;
++    if(hmi_corner_shadow(unit->vg, dsc->base.obj, coords, dsc, lv_nanovg_color_convert(dsc->color, dsc->opa))) {
++        LV_PROFILER_DRAW_END;
++        return;
++    }
+ 
+     /*Calculate the rectangle which is blurred to get the shadow in `shadow_area`*/
+     lv_area_t core_area;
+--- a/src/draw/nanovg/lv_draw_nanovg_mask_rect.c
++++ b/src/draw/nanovg/lv_draw_nanovg_mask_rect.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ 
++#include "corners.h"
+ #include "lv_draw_nanovg_private.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -67,7 +68,9 @@
+     lv_nanovg_path_append_area(u->vg, &outer_area);
+ 
+     /*The rounded rectangle to keep, as a hole*/
+-    lv_nanovg_path_append_rect(
++    if(!hmi_corner_path(u->vg, dsc->base.obj, dsc->area.x1, dsc->area.y1,
++                        lv_area_get_width(&dsc->area), lv_area_get_height(&dsc->area), 0))
++        lv_nanovg_path_append_rect(
+         u->vg,
+         dsc->area.x1, dsc->area.y1,
+         lv_area_get_width(&dsc->area), lv_area_get_height(&dsc->area),
+--- a/src/draw/nanovg/lv_draw_nanovg_image.c
++++ b/src/draw/nanovg/lv_draw_nanovg_image.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ 
++#include "corners.h"
+ #include "lv_draw_nanovg_private.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -97,6 +98,16 @@
+         return;
+     }
+ 
++    /* Build the clip path before any sprite or SVG transform. The paint
++     * below still receives the normal image-to-object transformation. */
++    bool shaped = false;
++    if(dsc->base.obj) {
++        lv_area_t box;
++        lv_obj_get_coords(dsc->base.obj, &box);
++        nvgBeginPath(u->vg);
++        shaped = hmi_corner_path(u->vg, dsc->base.obj, box.x1, box.y1,
++                                 lv_area_get_width(&box), lv_area_get_height(&box), 0);
++    }
+     /* original image matrix */
+     lv_matrix_t image_matrix;
+     lv_matrix_identity(&image_matrix);
+@@ -138,12 +149,16 @@
+         rect_h = lv_area_get_height(coords);
+     }
+ 
+-    nvgBeginPath(u->vg);
+-    lv_nanovg_path_append_rect(u->vg, 0, 0, rect_w, rect_h, dsc->clip_radius);
++    if(!shaped) {
++        nvgBeginPath(u->vg);
++        lv_nanovg_path_append_rect(u->vg, 0, 0, rect_w, rect_h, dsc->clip_radius);
++    }
+ 
+     NVGpaint paint = nvgImagePattern(u->vg, img_ofs_x, img_ofs_y, img_w, img_h, 0, image_handle,
+                                      dsc->opa / (float)LV_OPA_COVER);
+     apply_recolor(&paint, dsc);
++    if(shaped && dsc->base.id1 == 0x31544f4dU && dsc->base.id2 == 0x484d4921U)
++        paint.recolor.ch.a = -1.0f; /* Transparent outside the transformed layer. */
+ 
+     nvgFillPaint(u->vg, paint);
+     nvgFill(u->vg);
+--- a/src/core/lv_refr.c
++++ b/src/core/lv_refr.c
+@@ -6,6 +6,7 @@
+ /*********************
+  *      INCLUDES
+  *********************/
++#include "corners.h"
+ #include "lv_refr_private.h"
+ #include "lv_obj_draw_private.h"
+ #include "../misc/lv_area_private.h"
+@@ -171,7 +172,12 @@
+             bool clip_corner = lv_obj_get_style_clip_corner_internal(obj, LV_PART_MAIN);
+ 
+             int32_t radius = 0;
+-            if(clip_corner) {
++            float corners[4];
++            bool split = clip_corner && hmi_radii(obj, corners);
++            if(split) {
++                if(corners[0]+corners[1]+corners[2]+corners[3] == 0) clip_corner = false;
++            }
++            else if(clip_corner) {
+                 radius = lv_obj_get_style_radius_internal(obj, LV_PART_MAIN);
+                 if(radius == 0) clip_corner = false;
+             }
+@@ -194,6 +200,7 @@
+                 lv_draw_mask_rect_dsc_init(&mask_draw_dsc);
+                 mask_draw_dsc.radius = radius;
+                 mask_draw_dsc.area = obj->coords;
++                if(split) mask_draw_dsc.base.obj = obj;
+ 
+                 lv_draw_image_dsc_t img_draw_dsc;
+                 lv_draw_image_dsc_init(&img_draw_dsc);
+@@ -201,8 +208,14 @@
+                 int32_t short_side = LV_MIN(lv_area_get_width(&obj->coords), lv_area_get_height(&obj->coords));
+                 int32_t rout = LV_MIN(radius, short_side >> 1);
+ 
++                int32_t top_rows = split ? (int32_t)ceilf(fmaxf(corners[0], corners[1])) : rout;
++                int32_t bottom_rows = split ? (int32_t)ceilf(fmaxf(corners[2], corners[3])) : rout;
++                if(split && top_rows + bottom_rows >= lv_area_get_height(&obj->coords)) {
++                    top_rows = lv_area_get_height(&obj->coords);
++                    bottom_rows = 0;
++                }
+                 lv_area_t bottom = obj->coords;
+-                bottom.y1 = bottom.y2 - rout + 1;
++                bottom.y1 = bottom.y2 - bottom_rows + 1;
+                 if(lv_area_intersect(&bottom, &bottom, &layer->_clip_area)) {
+                     layer_children = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &bottom);
+ 
+@@ -223,7 +236,7 @@
+                 }
+ 
+                 lv_area_t top = obj->coords;
+-                top.y2 = top.y1 + rout - 1;
++                top.y2 = top.y1 + top_rows - 1;
+                 if(lv_area_intersect(&top, &top, &layer->_clip_area)) {
+                     layer_children = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &top);
+ 
+@@ -245,8 +258,8 @@
+                 }
+ 
+                 lv_area_t mid = obj->coords;
+-                mid.y1 += rout;
+-                mid.y2 -= rout;
++                mid.y1 += top_rows;
++                mid.y2 -= bottom_rows;
+                 if(lv_area_intersect(&mid, &mid, &layer->_clip_area)) {
+                     layer->_clip_area = mid;
+                     for(i = 0; i < child_cnt; i++) {
+--- a/src/draw/nanovg/lv_nanovg_utils.c
++++ b/src/draw/nanovg/lv_nanovg_utils.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ 
++#include "corners.h"
+ #include "lv_nanovg_utils.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -248,6 +249,7 @@
+ 
+     LV_PROFILER_DRAW_BEGIN_TAG("nvgEndFrame");
+     nvgEndFrame(u->vg);
++    hmi_corner_flush(u->vg, false);
+     LV_PROFILER_DRAW_END_TAG("nvgEndFrame");
+ 
+     lv_nanovg_clean_up(u);
+--- a/src/draw/nanovg/lv_draw_nanovg.c
++++ b/src/draw/nanovg/lv_draw_nanovg.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  *********************/
+ 
++#include "corners.h"
+ #include "lv_draw_nanovg.h"
+ 
+ #if LV_USE_DRAW_NANOVG
+@@ -514,6 +515,7 @@
+     lv_nanovg_fbo_cache_deinit(unit);
+     lv_nanovg_image_cache_deinit(unit);
+     lv_nanovg_utils_deinit(unit);
++    hmi_corner_flush(unit->vg, true);
+     NVG_CTX_DELETE(unit->vg);
+     unit->vg = NULL;
+     return 0;
+--- a/src/indev/lv_indev.c
++++ b/src/indev/lv_indev.c
+@@ -7,6 +7,7 @@
+  *      INCLUDES
+  ********************/
+ 
++#include "corners.h"
+ #include "lv_indev_private.h"
+ #include "../misc/lv_event_private.h"
+ #include "../misc/lv_area_private.h"
+@@ -622,6 +623,9 @@
+     lv_point_t p_trans = *point;
+     lv_obj_transform_point(obj, &p_trans, LV_OBJ_POINT_TRANSFORM_FLAG_INVERSE);
+ 
++    /* A child cannot be touched through a clipped parent corner, even
++     * when the parent is not itself clickable. */
++    if(!hmi_corner_contains(obj, &p_trans)) return NULL;
+     bool hit_test_ok = lv_obj_hit_test(obj, &p_trans);
+ 
+     /*If the point is on this object check its children too*/
+--- a/src/libs/nanovg/nanovg_gl.h
++++ b/src/libs/nanovg/nanovg_gl.h
+@@ -725,6 +725,9 @@
+         "		else if (texType == 3) color.rgb = color.bgr;"  // BGR -> RGB swizzle (premultiplied)
+         "		else if (texType == 4) color = vec4(color.bgr, 1.0);"  // BGRX -> RGB with alpha=1
+         "		else if (texType == 5) color = vec4(color.bgr*color.a, color.a);"  // BGR swizzle + premultiply
++        // Negative recolor alpha marks a transformed HMI texture. Keep the
++        // uncovered region transparent rather than repeating its edge texels.
++        "		if (recolor.a < 0.0 && (min(pt.x,pt.y) < 0.0 || max(pt.x,pt.y) > 1.0)) color = vec4(0.0);\n"
+         "		// Apply image recolor (premultiplied-aware) before tint/opacity.\n"
+         "		if (recolor.a > 0.0) color.rgb = mix(color.rgb, recolor.rgb*color.a, recolor.a);\n"
+         "		// Apply color tint and alpha.\n"

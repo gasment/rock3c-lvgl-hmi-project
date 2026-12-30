@@ -1,0 +1,2 @@
+SUBSYSTEM=="misc", KERNEL=="hmi_gpio_bias", OWNER="rock3c-lvgl-hmi", MODE="0600"
+SUBSYSTEM=="gpio", KERNEL=="gpiochip[0-9]*", KERNELS=="*.gpio", GROUP="gpio", MODE="0660"

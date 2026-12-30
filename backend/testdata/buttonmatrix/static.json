@@ -1,0 +1,12 @@
+{
+  "version": 4,
+  "css": ":root { --accent: #2563eb; --last-key: none; }",
+  "children": [
+    {
+      "uid": "mx0",
+      "id": "mx0",
+      "type": "buttonmatrix",
+      "yaml": "width: 440\nheight: 320\nx: 12\ny: 12\ntap_action: {action: set_css_variable, variable: --last-key, value: '[[[ return trigger.button.id; ]]]'}\nrows:\n  - - {id: k1, text: '1', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k2, text: '2', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k3, text: '3', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k4, text: '4', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n  - - {id: k5, text: '5', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k6, text: '6', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k7, text: '7', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k8, text: '8', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n  - - {id: k9, text: '9', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k10, text: '10', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k11, text: '11', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k12, text: '12', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n  - - {id: k13, text: '13', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k14, text: '14', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k15, text: '15', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}\n    - {id: k16, text: '16', checkable: true, styles: {container: {checked: {background-color: var(--accent)}}}}"
+    }
+  ]
+}
