@@ -41,6 +41,11 @@ ROCK 3C LVGL HMI 是一套面向智能家居的嵌入式触控面板系统。它
 | **本地控制助手** | 启用 NPU 语义匹配需要适配的设备树、RKNPU 驱动和 RKNN 运行库。基本面板功能无需 NPU。 |
 | **智能家居联动** | 本机显示、传感器和 GPIO 可独立运行。读取或控制 Home Assistant 设备需要网络连接和有效授权。 |
 
+### 40PIN IO分配规则
+预编译打包版本的设备树只适配以下IO分配规则
+![rock3c-40pin](doc/images/readme/rock3c-40pin.png)
+
+
 ## 项目功能
 
 ### Web 管理后台
