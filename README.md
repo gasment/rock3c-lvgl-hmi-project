@@ -201,6 +201,11 @@ flowchart TB
 5. 移植到其他linux板端的指南：https://rock3c-lvgl-hmi-project.netlify.app/porting/
 
 * 完整项目文档：https://rock3c-lvgl-hmi-project.netlify.app/
+
+## 相关配套硬件开源地址
+1. Rock3C IO转接板：https://oshwhub.com/my-two-separate/project_xvalhnbs
+2. 86底盒继电器&电源：https://oshwhub.com/my-two-separate/project_erpvobhk
+
 ---
 
 项目代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。第三方代码、模型及资源的许可与来源见 [第三方声明](THIRD_PARTY_NOTICES.md)。
