@@ -206,6 +206,8 @@ flowchart TB
 1. Rock3C IO转接板：https://oshwhub.com/my-two-separate/project_xvalhnbs
 2. 86底盒继电器&电源：https://oshwhub.com/my-two-separate/project_erpvobhk
 
+## 更多信息和讨论
+https://bbs.hassbian.com/thread-33812-1-1.html
 ---
 
 项目代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。第三方代码、模型及资源的许可与来源见 [第三方声明](THIRD_PARTY_NOTICES.md)。
